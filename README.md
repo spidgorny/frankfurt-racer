@@ -160,9 +160,9 @@ penalties, stop routes and the region around the bundled cities). Older
 and active online runs are rejected explicitly; their scores are not mixed with
 current leaderboards. Open a new challenge when upgrading.
 
-**New route** generates another seed. **Share challenge** copies a URL pinning
-city, snapshot, seed, route type and simulation rules. The default seed is the current UTC
-date, so drivers opening the current release on the same day share a challenge.
+Every visit draws a random start and destination, and **New route** draws another.
+**Share challenge** copies a URL pinning city, snapshot, seed, route type and
+simulation rules; opening that link gives the same challenge.
 A version mismatch is an explicit error, never a silently changed course.
 
 ## Driving out of town

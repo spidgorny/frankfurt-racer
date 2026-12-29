@@ -19,6 +19,15 @@ type SearchResult = { name: string; country: string; city: string | null; lat: n
 type Button = "throttle" | "brake" | "left" | "right" | "handbrake";
 const emptyControls = (): Controls => ({ throttle: false, brake: false, left: false, right: false, handbrake: false });
 const NEXT_ROUTE_DELAY = 8000;
+const randomSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
+const challengeParams = (city: string, c: Challenge) => new URLSearchParams({ city, seed: String(c.seed), snapshot: c.snapshot,
+  rules: c.rules, ...(c.mode ? { mode: c.mode } : {}), ...(c.custom ? { from: c.start, to: c.end } : {}) });
+function isAddressOf(search: string, city: string, c: Challenge) {
+  const address = new URLSearchParams(search), wanted = challengeParams(city, c);
+  if (!address.has("seed") && !address.has("from")) return false;
+  return (address.get("city") || "frankfurt") === city &&
+    ["seed", "mode", "from", "to"].every(key => !address.has(key) || address.get(key) === wanted.get(key));
+}
 // Standard mapping: left stick steers, triggers are the pedals, A is the handbrake, Start races.
 function readGamepad(keys: Controls) {
   const pad = navigator.getGamepads?.().find(p => p?.connected && p.mapping === "standard");
@@ -75,7 +84,7 @@ export default function Racer() {
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const chosenCity = params.get("city") || "frankfurt", rawSeed = params.get("seed");
-    const chosenSeed = rawSeed === null ? Number(new Date().toISOString().slice(0, 10).replaceAll("-", "")) : Number(rawSeed);
+    const chosenSeed = rawSeed === null ? randomSeed() : Number(rawSeed);
     const remoteCity = /^city-[a-f0-9]{12}$/.test(chosenCity) && params.get("snapshot")?.startsWith(`${chosenCity}-v1-`);
     if ((!CITIES.some(c => c.id === chosenCity) && !remoteCity) || !Number.isInteger(chosenSeed) || chosenSeed < 0 || chosenSeed > 4294967295 ||
       (params.has("rules") && params.get("rules") !== RULES)) {
@@ -135,16 +144,28 @@ export default function Racer() {
     prepared.then(({ data, buildings, graph, details }) => {
       loaded.current = { data, buildings, graph, details };
       let challenge: Challenge;
-      try { challenge = picked ? customChallenge(data, graph, picked.start, picked.end) : generateChallenge(data, graph, seed, mode); }
+      try {
+        if (picked) challenge = customChallenge(data, graph, picked.start, picked.end);
+        else {
+          // A random seed may not yield a route; only a linked seed has to be used as is.
+          let next = seed;
+          for (let attempt = 0; ; attempt++, next = randomSeed()) {
+            try { challenge = generateChallenge(data, graph, next, mode); break; }
+            catch (e) { if (attempt === 7 || new URLSearchParams(location.search).has("seed") || !(e instanceof CoverageError)) throw e; }
+          }
+        }
+      }
       catch (e) {
         if ((!mode && !picked) || !(e instanceof CoverageError)) throw e;
         setNotice(e.message); setMode(undefined); setPicked(null); autoStart.current = false; return;
       }
       if (controller.signal.aborted) return;
       setWorld({ data, graph, challenge, buildings, details }); setLoading(false);
-      const params = new URLSearchParams({ city, seed: String(seed), snapshot: data.version, rules: RULES, ...(mode ? { mode } : {}),
-        ...(picked ? { from: picked.start, to: picked.end } : {}) });
-      history.replaceState(null, "", `/?${params}`);
+      // Keep a shared link while its challenge is shown; otherwise a reload should draw a new route.
+      if (!isAddressOf(location.search, city, challenge)) {
+        const params = new URLSearchParams(city === "frankfurt" ? {} : { city, ...(city.startsWith("city-") ? { snapshot: data.version } : {}) });
+        history.replaceState(null, "", params.size ? `/?${params}` : "/");
+      }
     }).catch(e => { if (!controller.signal.aborted) { setError(e instanceof Error ? e.message : "The map could not be loaded."); setLoading(false); } });
     return () => controller.abort();
   }, [city, seed, mode, picked, initialized]);
@@ -351,7 +372,7 @@ export default function Racer() {
     if (!world) return;
     let next = seed;
     for (let attempt = 0; attempt < 8; attempt++) {
-      next = crypto.getRandomValues(new Uint32Array(1))[0];
+      next = randomSeed();
       try { generateChallenge(world.data, world.graph, next, mode); break; }
       catch (e) { if (!(e instanceof CoverageError)) throw e; }
     }
@@ -431,8 +452,10 @@ export default function Racer() {
     finally { setImporting(false); }
   }
   async function share() {
-    try { await navigator.clipboard.writeText(location.href); setNotice("Challenge link copied. Everyone gets the same start, finish, snapshot and rules."); }
-    catch { setNotice(`Copy the address bar to share this exact challenge: ${location.href}`); }
+    if (!world) return;
+    const link = `${location.origin}/?${challengeParams(city, world.challenge)}`;
+    try { await navigator.clipboard.writeText(link); setNotice("Challenge link copied. Everyone gets the same start, finish, snapshot and rules."); }
+    catch { setNotice(`Copy this link to share this exact challenge: ${link}`); }
   }
   const touch = (control: Button, label: string, symbol: string) => <button
     type="button" aria-label={label} className={`drive-button ${control}`} disabled={phase !== "running"}
