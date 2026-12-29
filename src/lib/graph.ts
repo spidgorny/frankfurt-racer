@@ -314,6 +314,31 @@ export function generateChallenge(data: Snapshot, graph: Graph, seed: number, mo
   throw new CoverageError("Could not generate a connected challenge with alternate routes. Try another seed.");
 }
 
+export const MIN_PICKED_GAP = 100;
+/** A sprint between two junctions the driver chose on the map. */
+export function customChallenge(data: Snapshot, graph: Graph, start: string, end: string): Challenge {
+  if (!graph.component.has(start) || !graph.component.has(end))
+    throw new CoverageError("Those points are not on drivable streets in this snapshot.");
+  const gap = distance(graph.nodes.get(start)!, graph.nodes.get(end)!);
+  if (gap < MIN_PICKED_GAP) throw new CoverageError(`Pick a destination at least ${MIN_PICKED_GAP} m from the start.`);
+  const route = shortestPath(graph, start, end);
+  return { id: `${data.version}.0.${RULES}.at-${start}-${end}`, seed: 0, snapshot: data.version, rules: RULES,
+    start, end, shortest: route.distance, alternate: route.distance, minimumDistance: gap, custom: true };
+}
+
+/** The drivable street node nearest to a map point; tunnels can't be picked from above. */
+export function nearestNode(graph: Graph, point: Point, reach: number) {
+  let found: string | null = null, nearest = reach;
+  for (const edge of graph.edges) {
+    if (!edge.enabled || edge.tunnel) continue;
+    for (const id of [edge.a, edge.b]) {
+      const gap = distance(graph.nodes.get(id)!, point);
+      if (gap < nearest && graph.component.has(id)) { nearest = gap; found = id; }
+    }
+  }
+  return found;
+}
+
 export function project(p: Point, e: Edge) {
   const t = Math.max(0, Math.min(1, ((p[0] - e.p[0]) * (e.q[0] - e.p[0]) + (p[1] - e.p[1]) * (e.q[1] - e.p[1])) / e.length ** 2));
   const point: Point = [e.p[0] + (e.q[0] - e.p[0]) * t, e.p[1] + (e.q[1] - e.p[1]) * t];

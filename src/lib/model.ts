@@ -38,6 +38,7 @@ export type Challenge = {
   id: string; seed: number; snapshot: string; rules: string;
   start: string; end: string; shortest: number; alternate: number; minimumDistance: number;
   mode?: Mode; checkpoints?: { node: string; name: string; kind: string }[];
+  custom?: boolean;
 };
 export const CITIES = [
   { id: "frankfurt", name: "Frankfurt am Main", detail: "Innenstadt · Germany", lat: 50.111, lon: 8.681 },

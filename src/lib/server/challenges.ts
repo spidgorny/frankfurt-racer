@@ -1,7 +1,7 @@
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import { buildGraph, generateChallenge } from "../graph";
-import { CITIES, Mode, RULES, snapshotSchema } from "../model";
+import { CoverageError, Graph, buildGraph, customChallenge, generateChallenge } from "../graph";
+import { CITIES, Mode, RULES, Snapshot, snapshotSchema } from "../model";
 import { HttpError } from "./http";
 import { prepareBuildings } from "../buildings";
 import { storedSnapshot } from "./snapshots";
@@ -22,16 +22,28 @@ export async function loadCity(city: string) {
   }
   return entry.loaded;
 }
+function challengeFor(snapshot: Snapshot, graph: Graph, match: RegExpMatchArray) {
+  const [, , seed, , mode, start, end] = match;
+  if (!start) return generateChallenge(snapshot, graph, Number(seed), mode as Mode | undefined);
+  try {
+    // Picked routes always carry seed 0, so one pair of points has one leaderboard.
+    if (seed === "0") return customChallenge(snapshot, graph, start, end);
+    throw new CoverageError("Invalid challenge ID.");
+  } catch (e) {
+    if (e instanceof CoverageError) throw new HttpError(400, e.message);
+    throw e;
+  }
+}
 export async function resolveChallenge(id: string) {
-  const match = id.match(/^([a-z0-9-]+-v\d+-[a-f0-9]{12})\.(\d{1,10})\.([a-z0-9-]+)(?:\.(tour|chargers))?$/);
+  const match = id.match(/^([a-z0-9-]+-v\d+-[a-f0-9]{12})\.(\d{1,10})\.([a-z0-9-]+)(?:\.(tour|chargers)|\.at-(\w{1,20})-(\w{1,20}))?$/);
   if (!match || Number(match[2]) > 4294967295) throw new HttpError(400, "Invalid challenge ID.");
   if (match[3] !== RULES) throw new HttpError(409, "This challenge uses older driving rules. Start a new challenge.");
-  const city = match[1].replace(/-v\d+-[a-f0-9]{12}$/, ""), mode = match[4] as Mode | undefined;
+  const city = match[1].replace(/-v\d+-[a-f0-9]{12}$/, "");
   if (/^city-[a-f0-9]{12}$/.test(city)) {
     const snapshot = await storedSnapshot(match[1]), buildings = prepareBuildings(snapshot);
-    return generateChallenge(snapshot, buildGraph(snapshot, buildings.collides), Number(match[2]), mode);
+    return challengeFor(snapshot, buildGraph(snapshot, buildings.collides), match);
   }
   const { snapshot, graph } = await loadCity(city);
   if (snapshot.version !== match[1]) throw new HttpError(409, "Snapshot or rules version is no longer available.");
-  return generateChallenge(snapshot, graph, Number(match[2]), mode);
+  return challengeFor(snapshot, graph, match);
 }

@@ -29,6 +29,73 @@ export function minimapView(bounds: Bounds, car: Point, goal: Point) {
   return { span, x: center(bounds.minX, bounds.maxX, (car[0] + goal[0]) / 2), z: center(bounds.minZ, bounds.maxZ, (car[1] + goal[1]) / 2) };
 }
 
+type Project = (n: number) => number;
+
+function drawWater(ctx: CanvasRenderingContext2D, water: WaterPolygon[], x: Project, z: Project) {
+  ctx.fillStyle = "#93c3d4";
+  for (const { outer, holes } of water) {
+    ctx.beginPath();
+    for (const ring of [outer, ...holes]) ring.forEach(([a, b], i) => i ? ctx.lineTo(x(a), z(b)) : ctx.moveTo(x(a), z(b)));
+    ctx.fill("evenodd");
+  }
+}
+
+function drawStreets(ctx: CanvasRenderingContext2D, graph: Graph, x: Project, z: Project, width: number, height: number,
+  lineWidth: number, labels: number) {
+  ctx.strokeStyle = "#a0b7ae"; ctx.lineCap = "round"; ctx.lineWidth = lineWidth;
+  ctx.beginPath();
+  const longest = new Map<string, { length: number; x: number; z: number; angle: number }>();
+  for (const e of graph.edges) {
+    if (!e.enabled || !graph.component.has(e.a) || !graph.component.has(e.b)) continue;
+    const ax = x(e.p[0]), az = z(e.p[1]), bx = x(e.q[0]), bz = z(e.q[1]);
+    ctx.moveTo(ax, az); ctx.lineTo(bx, bz);
+    const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+    if (labels && e.name !== "Unnamed street" && mx > 0 && mx < width && mz > 0 && mz < height && e.length > (longest.get(e.name)?.length ?? 0))
+      longest.set(e.name, { length: e.length, x: mx, z: mz, angle: Math.atan2(bz - az, bx - ax) });
+  }
+  ctx.stroke();
+  // Street names along their longest visible stretch, skipping ones that would collide.
+  ctx.font = "600 10px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.lineJoin = "round"; ctx.lineWidth = 3; ctx.strokeStyle = "#f4f6ef"; ctx.fillStyle = "#2c4a46";
+  const placed: { x: number; z: number; radius: number }[] = [];
+  for (const [name, label] of [...longest].sort((a, b) => b[1].length - a[1].length)) {
+    if (placed.length >= labels) break;
+    const radius = ctx.measureText(name).width / 2;
+    if (label.x - radius < 2 || label.x + radius > width - 2 || label.z < 8 || label.z > height - 8 ||
+        placed.some(o => Math.hypot(o.x - label.x, o.z - label.z) < (o.radius + radius) * .8 + 8)) continue;
+    placed.push({ x: label.x, z: label.z, radius });
+    ctx.save(); ctx.translate(label.x, label.z);
+    ctx.rotate(label.angle > Math.PI / 2 ? label.angle - Math.PI : label.angle < -Math.PI / 2 ? label.angle + Math.PI : label.angle);
+    ctx.strokeText(name, 0, 0); ctx.fillText(name, 0, 0); ctx.restore();
+  }
+}
+
+/** The whole city fitted into the canvas. Returns how to turn canvas pixels back into map points. */
+export function drawPickerMap(ctx: CanvasRenderingContext2D, width: number, height: number, graph: Graph,
+  water: WaterPolygon[], start: string, end: string, car: { x: number; z: number; heading: number } | null) {
+  const bounds = extent(graph);
+  const scale = Math.min((width - 40) / (bounds.maxX - bounds.minX), (height - 40) / (bounds.maxZ - bounds.minZ));
+  const x = (n: number) => width / 2 + (n - (bounds.minX + bounds.maxX) / 2) * scale;
+  const z = (n: number) => height / 2 + (n - (bounds.minZ + bounds.maxZ) / 2) * scale;
+  ctx.clearRect(0, 0, width, height);
+  drawWater(ctx, water, x, z);
+  drawStreets(ctx, graph, x, z, width, height, Math.max(1.5, Math.min(8, scale * 8)), Math.round(width * height / 22000));
+  if (car) {
+    ctx.save(); ctx.translate(x(car.x), z(car.z)); ctx.rotate(-car.heading);
+    ctx.fillStyle = "#dc4e2f"; ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(0, 9); ctx.lineTo(-6, -6); ctx.lineTo(6, -6); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+  }
+  for (const [id, label, color] of [[start, "A", "#294f44"], [end, "B", "#b97400"]]) {
+    const [a, b] = graph.nodes.get(id)!;
+    ctx.beginPath(); ctx.arc(x(a), z(b), 12, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 3; ctx.stroke();
+    ctx.fillStyle = "#fff"; ctx.font = "800 12px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(label, x(a), z(b) + .5);
+  }
+  return (px: number, pz: number): Point => [(px - width / 2) / scale + (bounds.minX + bounds.maxX) / 2,
+    (pz - height / 2) / scale + (bounds.minZ + bounds.maxZ) / 2];
+}
+
 const REGION_SPAN = 6000;
 
 /** Out of town the map follows the car: roads nearby, town names, and a pointer back to the destination. */
@@ -78,39 +145,8 @@ export function drawMinimap(canvas: HTMLCanvasElement, graph: Graph, challenge: 
   const z = (n: number) => height / 2 + (n - view.z) * scale;
   const visible = (a: number, b: number) => a > 0 && a < width && b > 0 && b < height;
   ctx.clearRect(0, 0, width, height);
-  ctx.fillStyle = "#93c3d4";
-  for (const { outer, holes } of water) {
-    ctx.beginPath();
-    for (const ring of [outer, ...holes]) ring.forEach(([a, b], i) => i ? ctx.lineTo(x(a), z(b)) : ctx.moveTo(x(a), z(b)));
-    ctx.fill("evenodd");
-  }
-  ctx.strokeStyle = "#a0b7ae"; ctx.lineCap = "round";
-  ctx.lineWidth = Math.max(1.3, Math.min(5, scale * 7));
-  ctx.beginPath();
-  const longest = new Map<string, { length: number; x: number; z: number; angle: number }>();
-  for (const e of graph.edges) {
-    if (!e.enabled || !graph.component.has(e.a) || !graph.component.has(e.b)) continue;
-    const ax = x(e.p[0]), az = z(e.p[1]), bx = x(e.q[0]), bz = z(e.q[1]);
-    ctx.moveTo(ax, az); ctx.lineTo(bx, bz);
-    const mx = (ax + bx) / 2, mz = (az + bz) / 2;
-    if (view.span < 900 && e.name !== "Unnamed street" && visible(mx, mz) && e.length > (longest.get(e.name)?.length ?? 0))
-      longest.set(e.name, { length: e.length, x: mx, z: mz, angle: Math.atan2(bz - az, bx - ax) });
-  }
-  ctx.stroke();
-  // Street names along their longest visible stretch, skipping ones that would collide.
-  ctx.font = "600 10px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-  ctx.lineJoin = "round"; ctx.lineWidth = 3; ctx.strokeStyle = "#f4f6ef"; ctx.fillStyle = "#2c4a46";
-  const placed: { x: number; z: number; radius: number }[] = [];
-  for (const [name, label] of [...longest].sort((a, b) => b[1].length - a[1].length)) {
-    if (placed.length >= 7) break;
-    const radius = ctx.measureText(name).width / 2;
-    if (label.x - radius < 2 || label.x + radius > width - 2 || label.z < 8 || label.z > height - 8 ||
-        placed.some(o => Math.hypot(o.x - label.x, o.z - label.z) < (o.radius + radius) * .8 + 8)) continue;
-    placed.push({ x: label.x, z: label.z, radius });
-    ctx.save(); ctx.translate(label.x, label.z);
-    ctx.rotate(label.angle > Math.PI / 2 ? label.angle - Math.PI : label.angle < -Math.PI / 2 ? label.angle + Math.PI : label.angle);
-    ctx.strokeText(name, 0, 0); ctx.fillText(name, 0, 0); ctx.restore();
-  }
+  drawWater(ctx, water, x, z);
+  drawStreets(ctx, graph, x, z, width, height, Math.max(1.3, Math.min(5, scale * 7)), view.span < 900 ? 7 : 0);
   const dot = (a: number, b: number, color: string, radius: number) => {
     ctx.beginPath(); ctx.arc(a, b, radius, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
     ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke();

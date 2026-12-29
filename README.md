@@ -95,6 +95,13 @@ Touch controls include a separate **DRIFT** button and support simultaneous
 steering and pedals. **R** recovers to a nearby height-compatible road centreline
 and adds 3 seconds.
 
+Click the minimap (or press **M**) to open a full-screen map. Click to place the
+spawn point (A), click again to place the destination (B), then press **Enter**
+(or **Race this route**) to start. Points snap to a road within 150 m and must be
+at least 100 m apart. Picked routes are limited to the downloaded city snapshot
+(not live-streamed or autobahn areas), become a plain sprint, are shareable via
+`from`/`to` URL parameters and have their own leaderboard.
+
 Buildings that hide the car turn see-through. Street names appear on fixed signs
 near mapped road junctions and on the minimap, which zooms in to frame car and
 destination as you approach. Signs are generated from road names, not mapped

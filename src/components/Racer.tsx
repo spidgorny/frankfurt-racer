@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CITIES, Challenge, MODES, Mode, RULES, STEP, Snapshot, snapshotSchema } from "@/lib/model";
-import { CoverageError, Graph, buildGraph, distance, generateChallenge } from "@/lib/graph";
+import { CoverageError, Graph, buildGraph, customChallenge, distance, generateChallenge } from "@/lib/graph";
+import MapPicker from "@/components/MapPicker";
 import { prepareBuildings } from "@/lib/buildings";
 import { placeTrams, tramObstacles } from "@/lib/trams";
 import { Car, Controls, SURFACES, createCar, recoverCar, stepCar, targetNode } from "@/lib/driving";
@@ -47,6 +48,7 @@ export default function Racer() {
   const recoveries = useRef(0), submitted = useRef(false), starting = useRef(false);
   const boardSequence = useRef(0), activeChallenge = useRef("");
   const loaded = useRef<Omit<World, "challenge"> | null>(null), actions = useRef({ enter: () => {}, next: () => {} });
+  const startRef = useRef(async () => {});
   const obstacles = useRef<(p: [number, number], y: number) => boolean>(() => false);
   const [elevation, setElevation] = useState<boolean | null>(null);
   const [world, setWorld] = useState<World | null>(null), [city, setCity] = useState("frankfurt");
@@ -65,6 +67,10 @@ export default function Racer() {
   const [quality, setQuality] = useState<"auto" | "low" | "high">("auto"), qualityRef = useRef(quality);
   const [showBoard, setShowBoard] = useState(false), [notice, setNotice] = useState("");
   const [online, setOnline] = useState(true);
+  const [picked, setPicked] = useState<{ start: string; end: string } | null>(null);
+  const [mapOpen, setMapOpen] = useState(false), mapOpenRef = useRef(false);
+  const confirmMap = useRef(() => {}), autoStart = useRef(false);
+  useEffect(() => { mapOpenRef.current = mapOpen; if (mapOpen) controls.current = emptyControls(); }, [mapOpen]);
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
@@ -79,6 +85,8 @@ export default function Racer() {
     expectedVersion.current = params.get("snapshot");
     const chosenMode = params.get("mode");
     if (chosenMode === "tour" || chosenMode === "chargers") setMode(chosenMode);
+    const from = params.get("from"), to = params.get("to");
+    if (from && to && /^\d{1,20}$/.test(from) && /^\d{1,20}$/.test(to)) setPicked({ start: from, end: to });
     setCity(chosenCity); setSeed(chosenSeed); setInitialized(true);
     request<{ cityImports: boolean }>("/api/cities").then(status => setCanImport(status.cityImports))
       .catch(() => setSearchMessage("City import service unavailable. Bundled cities still work."));
@@ -127,18 +135,19 @@ export default function Racer() {
     prepared.then(({ data, buildings, graph, details }) => {
       loaded.current = { data, buildings, graph, details };
       let challenge: Challenge;
-      try { challenge = generateChallenge(data, graph, seed, mode); }
+      try { challenge = picked ? customChallenge(data, graph, picked.start, picked.end) : generateChallenge(data, graph, seed, mode); }
       catch (e) {
-        if (!mode || !(e instanceof CoverageError)) throw e;
-        setNotice(e.message); setMode(undefined); return;
+        if ((!mode && !picked) || !(e instanceof CoverageError)) throw e;
+        setNotice(e.message); setMode(undefined); setPicked(null); autoStart.current = false; return;
       }
       if (controller.signal.aborted) return;
       setWorld({ data, graph, challenge, buildings, details }); setLoading(false);
-      const params = new URLSearchParams({ city, seed: String(seed), snapshot: data.version, rules: RULES, ...(mode ? { mode } : {}) });
+      const params = new URLSearchParams({ city, seed: String(seed), snapshot: data.version, rules: RULES, ...(mode ? { mode } : {}),
+        ...(picked ? { from: picked.start, to: picked.end } : {}) });
       history.replaceState(null, "", `/?${params}`);
     }).catch(e => { if (!controller.signal.aborted) { setError(e instanceof Error ? e.message : "The map could not be loaded."); setLoading(false); } });
     return () => controller.abort();
-  }, [city, seed, mode, initialized]);
+  }, [city, seed, mode, picked, initialized]);
 
   const refreshBoard = useCallback((challenge: Challenge) => {
     const sequence = ++boardSequence.current;
@@ -287,6 +296,8 @@ export default function Racer() {
   useEffect(() => {
     const keys: Record<string, Button> = { ArrowUp: "throttle", w: "throttle", ArrowDown: "brake", s: "brake", " ": "handbrake", Shift: "handbrake", ArrowLeft: "left", a: "left", ArrowRight: "right", d: "right" };
     const key = (event: KeyboardEvent, pressed: boolean) => {
+      // The map dialog handles its own keys.
+      if (pressed && (mapOpenRef.current || (event.target instanceof HTMLElement && event.target.closest("dialog")))) return;
       const tag = event.target instanceof HTMLElement ? event.target.tagName : "";
       const name = event.key.length === 1 ? event.key.toLowerCase() : event.key;
       if (name === "Enter") {
@@ -300,6 +311,7 @@ export default function Racer() {
       if (["INPUT", "SELECT", "TEXTAREA"].includes(tag) || (name === " " && ["BUTTON", "SUMMARY"].includes(tag))) return;
       if (keys[name]) { event.preventDefault(); controls.current[keys[name]] = pressed; }
       if (pressed && name === "r" && !event.repeat) recover();
+      if (pressed && name === "m" && !event.repeat) setMapOpen(true);
     };
     const down = (e: KeyboardEvent) => key(e, true), up = (e: KeyboardEvent) => key(e, false);
     const clear = () => { controls.current = emptyControls(); };
@@ -343,14 +355,30 @@ export default function Racer() {
       try { generateChallenge(world.data, world.graph, next, mode); break; }
       catch (e) { if (!(e instanceof CoverageError)) throw e; }
     }
-    expectedVersion.current = world.data.version; setLoading(true); setSeed(next);
+    expectedVersion.current = world.data.version; setLoading(true); setPicked(null); setSeed(next);
+  }
+  function racePicked(start: string, end: string) {
+    if (!world || loading || preparing || importing) return;
+    if (!/^[\p{L}\p{N} _-]{2,20}$/u.test(nickname.trim())) {
+      setNickError("Use 2–20 letters, numbers, spaces, _ or -.");
+      document.querySelector<HTMLInputElement>(".map-picker input")?.focus();
+      return;
+    }
+    mapOpenRef.current = false; setMapOpen(false);
+    (document.activeElement as HTMLElement | null)?.blur();
+    // Unchanged points keep the current challenge and its leaderboard.
+    if (start === world.challenge.start && end === world.challenge.end) { void startRef.current(); return; }
+    autoStart.current = true;
+    expectedVersion.current = world.data.version; setLoading(true); setMode(undefined); setPicked({ start, end });
   }
   function nextRoute() {
     setNotice(`Finished in ${timeLabel((car.current?.elapsed ?? 0) * 1000)}. New start and destination. Press Enter to race.`);
     newRoute();
   }
   useEffect(() => {
+    startRef.current = start;
     actions.current.enter = () => {
+      if (mapOpenRef.current) { confirmMap.current(); return; }
       if (!world || loading || error || preparing || importing) return;
       if (phase === "finished") nextRoute();
       else if (phase === "ready") {
@@ -360,20 +388,25 @@ export default function Racer() {
     };
     actions.current.next = nextRoute;
   });
+  // Start the picked route once its scene is ready.
   useEffect(() => {
-    if (phase !== "finished") return;
+    if (!autoStart.current || !world || loading) return;
+    autoStart.current = false; void startRef.current();
+  }, [world, loading]);
+  useEffect(() => {
+    if (phase !== "finished" || mapOpen) return;
     const timer = setTimeout(() => actions.current.next(), NEXT_ROUTE_DELAY);
     return () => clearTimeout(timer);
-  }, [phase]);
+  }, [phase, mapOpen]);
   function chooseMode(value: Mode | undefined) {
-    if (!world || value === mode || preparing || importing || phase === "running") return;
-    expectedVersion.current = world.data.version; setLoading(true); setMode(value);
+    if (!world || (value === mode && !picked) || preparing || importing || phase === "running") return;
+    expectedVersion.current = world.data.version; setLoading(true); setPicked(null); setMode(value);
   }
   function chooseCity(id: string) {
     if (preparing || importing || phase === "running") return;
     if (id === city) { setCityPicker(false); return; }
     setLoading(true);
-    expectedVersion.current = null; setCity(id); setCityPicker(false); setQuery(""); setSearchMessage(""); setSearchResults([]);
+    expectedVersion.current = null; setPicked(null); setCity(id); setCityPicker(false); setQuery(""); setSearchMessage(""); setSearchResults([]);
   }
   async function search(event: React.FormEvent) {
     event.preventDefault(); setSearchMessage("Searching Tachyon…"); setSearchResults([]);
@@ -393,7 +426,7 @@ export default function Racer() {
       const loaded = await request<{ city: string; version: string }>("/api/cities/load",
         { name: result.name, lat: result.lat, lon: result.lon }, AbortSignal.timeout(35000));
       expectedVersion.current = loaded.version;
-      setCity(loaded.city); setCityPicker(false); setSearchResults([]); setQuery(""); setSearchMessage("");
+      setPicked(null); setCity(loaded.city); setCityPicker(false); setSearchResults([]); setQuery(""); setSearchMessage("");
     } catch (e) { setSearchMessage(e instanceof Error ? e.message : "Import failed. No city snapshot was published."); }
     finally { setImporting(false); }
   }
@@ -474,7 +507,7 @@ export default function Racer() {
         {phase === "finished" && <div className="finish-panel" role="status"><span className="finish-flag" aria-hidden="true">⚑</span><h2>That was your line.</h2><time>{timeLabel((car.current?.elapsed ?? hud.elapsed) * 1000)}</time><p>{scoreMessage}</p><button className="start-button" onClick={nextRoute}>Next route <span><kbd>Enter</kbd></span></button><p className="next-timer" style={{ animationDuration: `${NEXT_ROUTE_DELAY}ms` }}>A new start and destination load automatically.</p><button className="text-button" onClick={restart}>Drive this one again</button></div>}
         {hud.alert && phase === "running" && <div className="race-alert" role="status">{hud.alert}</div>}
         <div className="driving-hud"><div className="speed"><strong>{Math.round(hud.speed).toString().padStart(2, "0")}</strong><span><b className={`gear ${hud.gear}`}>{hud.gear}</b>{hud.drifting ? "DRIFT · KM/H" : "KM/H"}</span></div><div className="street"><span>{hud.surface ? `NEAREST STREET · ${hud.surface.toUpperCase()}` : "NEAREST STREET"}</span><strong>{hud.street}</strong><button className="text-button" onClick={recover} disabled={phase === "finished"}>Recover car <kbd>R</kbd><small>+3 sec</small></button></div></div>
-        <div className="map-panel"><div className="map-heading"><span>{hud.town ? `NEAR ${hud.town.toUpperCase()}` : world.challenge.checkpoints ? `STOP ${Math.min(hud.checkpoint + 1, world.challenge.checkpoints.length)} OF ${world.challenge.checkpoints.length}` : "YOUR DESTINATION"}</span><span>N ↑</span></div><canvas ref={map} width={280} height={230} aria-label={`Road network overview. Destination ${Math.round(hud.remaining)} metres away in a straight line.`} role="img" />
+        <div className="map-panel"><div className="map-heading"><span>{hud.town ? `NEAR ${hud.town.toUpperCase()}` : world.challenge.checkpoints ? `STOP ${Math.min(hud.checkpoint + 1, world.challenge.checkpoints.length)} OF ${world.challenge.checkpoints.length}` : "YOUR DESTINATION"}</span><span>N ↑</span></div><button type="button" className="map-open" onClick={() => setMapOpen(true)} disabled={loading || preparing || importing} title="Open the full map (M)" aria-label={`Open the full map to pick start and destination. Destination ${Math.round(hud.remaining)} metres away in a straight line.`}><canvas ref={map} width={280} height={230} /></button>
           <div className="map-distance"><span className="direction-arrow" style={{ transform: `rotate(${-hud.bearing * 180 / Math.PI}deg)` }}>↑</span><strong>{hud.remaining > 1000 ? `${(hud.remaining / 1000).toFixed(1)} km` : `${Math.round(hud.remaining)} m`}</strong><span>as the crow flies</span></div>
         </div>
         <div className="touch-controls" aria-label="Touch driving controls"><div>{touch("left", "Steer left", "←")}{touch("right", "Steer right", "→")}</div><div>{touch("handbrake", "Handbrake / drift", "DRIFT")}{touch("brake", "Brake or reverse", "↓")}{touch("throttle", "Accelerate", "↑")}</div></div>
@@ -483,9 +516,12 @@ export default function Racer() {
     </section>
     <footer className="bottom-bar"><div className="keyboard-help"><kbd>ENTER</kbd><span>start</span><span className="help-divider" /><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>drive · S brakes, then reverses</span><span className="help-divider" /><kbd>SPACE</kbd><span>handbrake</span><span className="help-divider" /><kbd>R</kbd><span>recover</span></div>
       <button className="mobile-board text-button" onClick={() => setShowBoard(v => !v)}>{showBoard ? "Back to race" : "Challenge & times"}</button>
-      <details className="help"><summary>How to play</summary><div><h2>Take the long way. Or don’t.</h2><p>Choose a nickname, then press Enter. W / ↑ is the accelerator, A D / ← → turn the front wheels, S / ↓ is the brake. Hold S once stopped to select reverse, and W to go forward again. The car has weight and tyre grip: brake before corners, expect understeer when too fast, and tap Space to break the rear loose for a drift. A gamepad works too (triggers, left stick, A for handbrake, Start). Phones and tablets have pedal and DRIFT buttons.</p><p>Reach the dancing circle however you like, including open spaces between buildings. Road edges do not block you. Driving the wrong way up a one-way street or making a banned turn costs 5 seconds. Buildings, bollards and the marked city-extract boundary are solid; bridge/tunnel heights still matter. Cobbles, setts and loose surfaces have less grip. Sights and Chargers routes visit numbered stops in order. Signs, signals and crossings are scenery and are not enforced. The arrow shows your next stop, not a required route. R returns you to a nearby road for a 3-second penalty. The timer keeps counting in a background tab.</p><p>Each physics change uses a new rules version and leaderboard. OSM coverage varies. Heights without mapped values use deterministic defaults; roof shapes are simplified and drawn only on regular footprints. Casual scores are unverified, not cheat-proof. Frankfurt works offline after installation; online sharing and scores need a reachable server.</p></div></details>
+      <details className="help"><summary>How to play</summary><div><h2>Take the long way. Or don’t.</h2><p>Choose a nickname, then press Enter. W / ↑ is the accelerator, A D / ← → turn the front wheels, S / ↓ is the brake. Hold S once stopped to select reverse, and W to go forward again. The car has weight and tyre grip: brake before corners, expect understeer when too fast, and tap Space to break the rear loose for a drift. A gamepad works too (triggers, left stick, A for handbrake, Start). Phones and tablets have pedal and DRIFT buttons.</p><p>Click the minimap (or press M) to open the full map, pick your start and destination, and press Enter to race. Reach the dancing circle however you like, including open spaces between buildings. Road edges do not block you. Driving the wrong way up a one-way street or making a banned turn costs 5 seconds. Buildings, bollards and the marked city-extract boundary are solid; bridge/tunnel heights still matter. Cobbles, setts and loose surfaces have less grip. Sights and Chargers routes visit numbered stops in order. Signs, signals and crossings are scenery and are not enforced. The arrow shows your next stop, not a required route. R returns you to a nearby road for a 3-second penalty. The timer keeps counting in a background tab.</p><p>Each physics change uses a new rules version and leaderboard. OSM coverage varies. Heights without mapped values use deterministic defaults; roof shapes are simplified and drawn only on regular footprints. Casual scores are unverified, not cheat-proof. Frankfurt works offline after installation; online sharing and scores need a reachable server.</p></div></details>
       <label className="quality-label">Quality <select aria-label="Graphics quality" value={quality} onChange={e => setQuality(e.target.value as "auto" | "low" | "high")}><option value="auto">Adaptive</option><option value="low">Low</option><option value="high">High</option></select></label>
     </footer>
+    {mapOpen && world && <MapPicker graph={world.graph} water={world.data.water ?? []} start={world.challenge.start} end={world.challenge.end}
+      car={car.current} nickname={nickname} nicknameError={nickError} onNickname={value => { setNickname(value); setNickError(""); }}
+      confirmRef={confirmMap} onConfirm={racePicked} onClose={() => setMapOpen(false)} />}
     {(notice || scoreMessage) && <div className="notice" role="status"><span>{phase === "finished" ? scoreMessage || notice : notice}</span><button aria-label="Dismiss message" onClick={() => { setNotice(""); if (phase === "finished") setScoreMessage(""); }}>×</button></div>}
   </main>;
 }

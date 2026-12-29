@@ -1,5 +1,5 @@
 import { Challenge, HIGHWAY_SPEED, MAX_SPEED, PENALTY_SECONDS, Point, STEP } from "./model";
-import { Graph, cellKey, distance, forbidsTurn, project } from "./graph";
+import { Graph, cellKey, distance, forbidsTurn, project, shortestPath } from "./graph";
 export type Controls = {
   throttle: boolean; brake: boolean; left: boolean; right: boolean; handbrake?: boolean;
   // Analog gamepad input; digital keys take precedence.
@@ -104,7 +104,10 @@ function vehicle(car: Car, input: Controls, dt: number, top: number) {
 }
 export function createCar(graph: Graph, challenge: Challenge): Car {
   const p = graph.nodes.get(challenge.start)!;
-  const outgoing = graph.adj.get(challenge.start)!.find(link => graph.component.has(link.to))!;
+  // A picked spawn faces its destination; seeded routes keep their original heading.
+  const first = challenge.custom ? shortestPath(graph, challenge.start, challenge.end).path[0] : undefined;
+  const outgoing = graph.adj.get(challenge.start)!.find(link => link.edge === first) ??
+    graph.adj.get(challenge.start)!.find(link => graph.component.has(link.to))!;
   const q = graph.nodes.get(outgoing.to)!;
   return { x: p[0], z: p[1], y: graph.elevations.get(challenge.start) ?? 0,
     heading: Math.atan2(q[0] - p[0], q[1] - p[1]), speed: 0, edge: outgoing.edge,
