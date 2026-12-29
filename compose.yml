@@ -1,0 +1,45 @@
+services:
+  mongo:
+    image: mongo:8.0
+    ports:
+      - "127.0.0.1:${MONGO_PORT:-27019}:27017"
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "quit(db.adminCommand({ping: 1}).ok ? 0 : 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  tachyon-index:
+    image: curlimages/curl:8.13.0
+    user: "0:0"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    volumes:
+      - ./.local/tachyon:/data
+      - ./scripts/tachyon-index.sh:/tachyon-index.sh:ro
+    entrypoint: ["/bin/sh", "/tachyon-index.sh"]
+
+  tachyon:
+    image: ghcr.io/marselnenaj/tachyon:0.2.20
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      tachyon-index:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${TACHYON_PORT:-8789}:8789"
+    volumes:
+      - ./.local/tachyon:/data:ro
+    restart: unless-stopped
+
+volumes:
+  mongo-data:

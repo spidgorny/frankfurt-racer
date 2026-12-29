@@ -1,0 +1,134 @@
+import { test, expect, type Route } from "@playwright/test";
+import path from "node:path";
+import { readFileSync } from "node:fs";
+const artifacts = process.env.ARTIFACTS_DIR || "test-results";
+test("Frankfurt desktop: real geometry, local start, drive, recover, shared challenge", async ({ page, context }) => {
+  const errors: string[] = [];
+  page.on("pageerror", e => errors.push(e.message));
+  await page.goto("/?city=frankfurt&seed=42");
+  await expect(page.getByRole("button", { name: "Start engine" })).toBeEnabled({ timeout: 60000 });
+  await expect(page.locator(".scene canvas")).toBeVisible();
+  const start = await page.locator(".route-stops").innerText(), url = page.url();
+  await page.screenshot({ path: path.join(artifacts, "frankfurt-desktop.png") });
+  await page.getByLabel("Your driver name").fill("Test Driver");
+  await page.getByLabel("Your driver name").press("Enter");
+  await expect(page.getByText("TIME TRIAL IN PROGRESS")).toBeVisible();
+  await expect(page.locator(".notice")).toContainText("Playing locally");
+  await page.keyboard.down("w"); await page.waitForTimeout(3500); await page.keyboard.up("w");
+  expect(Number(await page.locator(".speed strong").innerText())).toBeGreaterThan(20);
+  await page.screenshot({ path: path.join(artifacts, "frankfurt-desktop-driving.png") });
+  await page.keyboard.down("a"); await page.keyboard.down("Space");
+  await expect(page.locator(".speed")).toContainText("DRIFT");
+  await page.screenshot({ path: path.join(artifacts, "frankfurt-desktop-drift.png") });
+  await page.keyboard.up("Space"); await page.keyboard.up("a");
+  await page.keyboard.press("r"); await expect(page.locator(".notice")).toContainText("Recovery adds 3 seconds");
+  await page.keyboard.down("s");
+  await expect(page.locator(".gear")).toHaveText("R");
+  await expect.poll(async () => Number(await page.locator(".speed strong").innerText())).toBeGreaterThan(5);
+  await page.keyboard.up("s");
+  const second = await context.newPage(); await second.goto(url);
+  await expect(second.getByRole("button", { name: "Start engine" })).toBeEnabled({ timeout: 60000 });
+  expect(await second.locator(".route-stops").innerText()).toBe(start);
+  await second.close();
+  expect(errors).toEqual([]);
+});
+test("mobile: touch controls, reviewed second city and honest geocoder outage", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
+  const page = await context.newPage();
+  await page.goto("/?city=frankfurt&seed=42");
+  await expect(page.getByRole("button", { name: "Start engine" })).toBeEnabled({ timeout: 60000 });
+  await expect(page.getByRole("button", { name: "Accelerate", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Handbrake / drift", exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: path.join(artifacts, "frankfurt-mobile.png") });
+  await page.getByRole("button", { name: /Frankfurt am Main/ }).click();
+  await page.getByRole("button", { name: /Offenbach am Main/ }).click();
+  await expect(page).toHaveURL(/city=offenbach.*snapshot=offenbach-v1-/, { timeout: 60000 });
+  await expect(page.getByRole("button", { name: "Start engine" })).toBeEnabled({ timeout: 60000 });
+  await expect(page.locator(".scene canvas")).toBeVisible();
+  await expect(page.locator(".world-caption")).toContainText("OFFENBACH");
+  await page.screenshot({ path: path.join(artifacts, "offenbach-mobile.png") });
+  await page.getByRole("button", { name: /Offenbach am Main/ }).first().click();
+  await page.getByLabel("Search cities via Tachyon").fill("Berlin");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(page.getByText(/Tachyon is not configured/)).toBeVisible();
+  await page.getByRole("button", { name: "Close city selection" }).click();
+  await page.getByLabel("Your driver name").fill("Touch Driver");
+  await page.getByRole("button", { name: "Start engine" }).click();
+  await expect(page.getByText("TIME TRIAL IN PROGRESS")).toBeVisible();
+  const accelerator = page.getByRole("button", { name: "Accelerate", exact: true });
+  const bounds = await accelerator.boundingBox();
+  const cdp = await context.newCDPSession(page);
+  const acceleratorPoint = { id: 0, x: bounds!.x + bounds!.width / 2, y: bounds!.y + bounds!.height / 2 };
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [acceleratorPoint] });
+  await expect.poll(async () => Number(await page.locator(".speed strong").innerText())).toBeGreaterThan(3);
+  const drift = await page.getByRole("button", { name: "Handbrake / drift", exact: true }).boundingBox();
+  const left = await page.getByRole("button", { name: "Steer left", exact: true }).boundingBox();
+  const notice = await page.locator(".notice").boundingBox();
+  expect(notice!.y + notice!.height).toBeLessThan(left!.y);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [acceleratorPoint,
+    { id: 1, x: drift!.x + drift!.width / 2, y: drift!.y + drift!.height / 2 },
+    { id: 2, x: left!.x + left!.width / 2, y: left!.y + left!.height / 2 }] });
+  await expect(page.locator(".speed")).toContainText("DRIFT");
+  await page.screenshot({ path: path.join(artifacts, "offenbach-mobile-drift.png") });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await page.setViewportSize({ width: 320, height: 740 });
+  const rightEdge = await page.getByRole("button", { name: "Steer right", exact: true }).boundingBox();
+  const driftEdge = await page.getByRole("button", { name: "Handbrake / drift", exact: true }).boundingBox();
+  expect(rightEdge!.x + rightEdge!.width).toBeLessThan(driftEdge!.x);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await context.close();
+});
+test("installed Frankfurt remains playable offline, including a reload", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: "allow" });
+  const page = await context.newPage();
+  await page.goto("/?city=frankfurt&seed=42");
+  await expect(page.getByRole("button", { name: "Start engine" })).toBeEnabled({ timeout: 60000 });
+  await expect(page.getByText("Frankfurt installed for offline play")).toBeVisible({ timeout: 60000 });
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Start engine" })).toBeEnabled({ timeout: 60000 });
+  await page.getByLabel("Your driver name").fill("Offline Driver");
+  await page.getByRole("button", { name: "Start engine" }).click();
+  await expect(page.getByText("TIME TRIAL IN PROGRESS")).toBeVisible();
+  await expect(page.getByText("Offline · local play")).toBeVisible();
+  await context.close();
+});
+test("additional-city import and shared pinned snapshot UI with explicit service fixtures", async ({ page }) => {
+  const fixture = { ...JSON.parse(readFileSync("public/data/frankfurt.json", "utf8")),
+    city: "city-aaaaaaaaaaaa", version: "city-aaaaaaaaaaaa-v1-bbbbbbbbbbbb", name: "Synthetic provider fixture" };
+  await page.route("**/api/cities", route => route.fulfill({ json: { cityImports: true } }));
+  await page.route("**/api/search?**", route => route.fulfill({ json: {
+    results: [{ name: fixture.name, country: "Synthetic test data", city: null, lat: 50.111, lon: 8.681 }]
+  } }));
+  await page.route("**/api/cities/load", route => route.fulfill({ status: 201, json: { city: fixture.city, version: fixture.version } }));
+  await page.route(`**/api/snapshots/${fixture.version}`, route => route.fulfill({ json: fixture }));
+  await page.goto("/?city=frankfurt&seed=42");
+  await expect(page.getByRole("button", { name: "Start engine" })).toBeEnabled({ timeout: 60000 });
+  await page.getByRole("button", { name: /Frankfurt am Main/ }).click();
+  await page.getByLabel("Search cities via Tachyon").fill("Synthetic");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await page.getByRole("button", { name: /Synthetic provider fixture/ }).click();
+  await expect(page.locator(".world-caption")).toContainText("SYNTHETIC PROVIDER FIXTURE");
+  await expect(page.getByRole("button", { name: "Start engine" })).toBeEnabled({ timeout: 60000 });
+  expect(new URL(page.url()).searchParams.get("snapshot")).toBe(fixture.version);
+  await page.reload();
+  await expect(page.locator(".world-caption")).toContainText("SYNTHETIC PROVIDER FIXTURE");
+  await expect(page.getByRole("button", { name: "Start engine" })).toBeEnabled({ timeout: 60000 });
+});
+test("a delayed previous city's board cannot replace the active challenge board", async ({ page }) => {
+  let delayed: Route | undefined;
+  await page.route("**/api/leaderboard?**", async route => {
+    if (route.request().url().includes("frankfurt-v1-")) { delayed = route; return; }
+    await route.fulfill({ json: { scores: [{ nickname: "Current city driver", durationMs: 120000, verified: false }] } });
+  });
+  await page.goto("/?city=frankfurt&seed=42");
+  await expect(page.getByRole("button", { name: "Start engine" })).toBeEnabled({ timeout: 60000 });
+  await expect.poll(() => !!delayed).toBe(true);
+  await page.getByRole("button", { name: /Frankfurt am Main/ }).click();
+  await page.getByRole("button", { name: /Offenbach am Main/ }).click();
+  await expect(page.getByText("Current city driver")).toBeVisible({ timeout: 60000 });
+  await delayed!.fulfill({ json: { scores: [{ nickname: "Old city driver", durationMs: 90000, verified: false }] } });
+  await expect(page.getByText("Old city driver")).toHaveCount(0);
+  await expect(page.getByText("Current city driver")).toBeVisible();
+});

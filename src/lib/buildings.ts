@@ -1,0 +1,125 @@
+import { Point, Snapshot } from "./model";
+import { cellKey, distance, roadWidth } from "./graph";
+type SourceBuilding = Snapshot["buildings"][number];
+export type Building = SourceBuilding & { height: number; minHeight: number };
+function meters(raw?: string): number | undefined {
+  if (!raw) return;
+  const match = raw.trim().match(/^(\d+(?:\.\d+)?)\s*(m|ft|')?$/);
+  if (!match) return;
+  const value = Number(match[1]) * (match[2] === "ft" || match[2] === "'" ? 0.3048 : 1);
+  return Number.isFinite(value) ? value : undefined;
+}
+export function buildingHeight(tags: Record<string, string>) {
+  const levels = meters(tags["building:levels"]);
+  const roof = meters(tags["roof:height"]) ?? (meters(tags["roof:levels"]) ?? 0) * 3;
+  const height = Math.min(300, Math.max(3, meters(tags.height) ?? (levels !== undefined ? levels * 3 + roof : 12)));
+  const minHeight = Math.min(height - 1, meters(tags.min_height) ?? (meters(tags["building:min_level"]) ?? 0) * 3);
+  return { height, minHeight };
+}
+export function inside(p: Point, ring: Point[]) {
+  let hit = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const a = ring[i], b = ring[j];
+    if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]) hit = !hit;
+  }
+  return hit;
+}
+function nearRing(p: Point, ring: Point[], radius: number) {
+  return ring.some((a, i) => {
+    const b = ring[(i + 1) % ring.length], len = distance(a, b) ** 2;
+    const t = len ? Math.max(0, Math.min(1, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / len)) : 0;
+    return distance(p, [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]) < radius;
+  });
+}
+export function hitsBuilding(p: Point, y: number, building: Building, radius = 1.1) {
+  if (y + 1.2 < building.minHeight || y > building.height) return false;
+  return building.polygons.some(poly => {
+    const outer = inside(p, poly.outer) || nearRing(p, poly.outer, radius);
+    return outer && !poly.holes.some(h => inside(p, h) && !nearRing(p, h, radius));
+  });
+}
+type Position = { x: number; y: number; z: number };
+// Buildings crossing a sight line from the camera to the middle or either side of the car.
+export function occluders(cells: Map<string, Building[]>, camera: Position, car: Position, heading: number) {
+  const hidden = new Set<string>();
+  const sideX = Math.cos(heading) * 1.6, sideZ = -Math.sin(heading) * 1.6;
+  for (const side of [-1, 0, 1]) {
+    const dx = car.x + sideX * side - camera.x, dy = car.y + 1 - camera.y, dz = car.z + sideZ * side - camera.z;
+    const steps = Math.ceil(Math.hypot(dx, dy, dz));
+    for (let i = 0; i < steps; i++) {
+      const t = i / steps, x = camera.x + dx * t, y = camera.y + dy * t, z = camera.z + dz * t;
+      for (const b of cells.get(cellKey(x, z)) ?? [])
+        if (!hidden.has(b.id) && y >= b.minHeight && hitsBuilding([x, z], y, b, .5)) hidden.add(b.id);
+    }
+  }
+  return hidden;
+}
+// A barrier mapped on a road closes its whole width; elsewhere it's a single post.
+export function barrierPosts(data: Snapshot) {
+  const mapped = data.barriers ?? [], key = (p: Point) => `${p[0]},${p[1]}`;
+  const wanted = new Set(mapped.map(key)), across = new Map<string, Point[]>();
+  for (const road of data.roads) road.nodes.forEach((id, i) => {
+    const p = data.nodes[id];
+    if (!p || !wanted.has(key(p)) || across.has(key(p))) return;
+    const a = data.nodes[road.nodes[i - 1] ?? id], b = data.nodes[road.nodes[i + 1] ?? id];
+    const length = distance(a, b) || 1, side: Point = [-(b[1] - a[1]) / length, (b[0] - a[0]) / length];
+    const half = roadWidth(road.tags) / 2, steps = Math.ceil(half * 2 / 1.6);
+    across.set(key(p), Array.from({ length: steps + 1 }, (_, n) => {
+      const offset = -half + half * 2 * n / steps;
+      return [p[0] + side[0] * offset, p[1] + side[1] * offset];
+    }));
+  });
+  return mapped.flatMap(p => across.get(key(p)) ?? [p]);
+}
+export function prepareBuildings(data: Snapshot) {
+  const posts = barrierPosts(data), postCells = new Map<string, Point[]>();
+  for (const post of posts) for (let x = Math.floor((post[0] - 2) / 64); x <= Math.floor((post[0] + 2) / 64); x++)
+    for (let z = Math.floor((post[1] - 2) / 64); z <= Math.floor((post[1] + 2) / 64); z++) {
+      const cell = postCells.get(`${x},${z}`);
+      if (cell) cell.push(post); else postCells.set(`${x},${z}`, [post]);
+    }
+  const hitPost = (p: Point, y: number) => Math.abs(y) < 1
+    ? (postCells.get(cellKey(...p)) ?? []).find(post => distance(p, post) < 1.25) : undefined;
+  const all: Building[] = data.buildings.map(b => ({ ...b, ...buildingHeight(b.tags) }));
+  // A mapped part replaces its containing outline to avoid solid filled courtyards
+  // and a second roof through the mapped parts.
+  const parts = all.filter(b => b.tags["building:part"] && b.tags["building:part"] !== "no");
+  const buildings = all.filter(b => parts.includes(b) || !parts.some(part =>
+    part.polygons.some(p => b.polygons.some(outline => inside(p.outer[0], outline.outer)))));
+  const cells = new Map<string, Building[]>();
+  for (const b of buildings) for (const poly of b.polygons) {
+    const xs = poly.outer.map(p => p[0]), zs = poly.outer.map(p => p[1]);
+    for (let x = Math.floor((Math.min(...xs) - 2) / 64); x <= Math.floor((Math.max(...xs) + 2) / 64); x++)
+      for (let z = Math.floor((Math.min(...zs) - 2) / 64); z <= Math.floor((Math.max(...zs) + 2) / 64); z++) {
+        const key = `${x},${z}`, list = cells.get(key) ?? [];
+        if (!list.includes(b)) list.push(b);
+        cells.set(key, list);
+      }
+  }
+  const collides = (p: Point, y: number) =>
+    !!hitPost(p, y) || (cells.get(cellKey(...p)) ?? []).some(b => hitsBuilding(p, y, b));
+  const contactNormal = (p: Point, y: number, from: Point): Point | null => {
+    let closest: Point | null = null, best = Infinity;
+    const post = hitPost(p, y);
+    if (post) {
+      best = distance(from, post);
+      if (best > 1e-8) closest = [(from[0] - post[0]) / best, (from[1] - post[1]) / best];
+    }
+    for (const building of cells.get(cellKey(...p)) ?? []) {
+      if (!hitsBuilding(p, y, building)) continue;
+      for (const poly of building.polygons) for (const ring of [poly.outer, ...poly.holes]) {
+        for (let i = 0; i < ring.length; i++) {
+          const a = ring[i], b = ring[(i + 1) % ring.length];
+          const dx = b[0] - a[0], dz = b[1] - a[1], length2 = dx * dx + dz * dz;
+          if (!length2) continue;
+          const t = Math.max(0, Math.min(1, ((from[0] - a[0]) * dx + (from[1] - a[1]) * dz) / length2));
+          const x = from[0] - (a[0] + dx * t), z = from[1] - (a[1] + dz * t);
+          const d = Math.hypot(x, z);
+          if (d > 1e-8 && d < best) { best = d; closest = [x / d, z / d]; }
+        }
+      }
+    }
+    return closest;
+  };
+  return { buildings, cells, collides, contactNormal, posts };
+}
