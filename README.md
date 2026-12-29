@@ -139,7 +139,7 @@ there are none on live-streamed OpenStreetMap tiles.
 Bundled cities draw roof shapes from Hesse's official LoD2 building model
 (© Hessische Verwaltung für Bodenmanagement und Geoinformation,
 [dl-de/by-2-0](https://www.govdata.de/dl-de/by-2-0)), matched to the OSM
-footprints (53–91% of footprints, depending on the city). Other buildings and
+footprints (75–91% of footprints, depending on the city). Other buildings and
 streamed map areas use OSM roof tags: gabled, hipped, pyramidal, dome and sloped
 roofs on regular footprints. Windows, doors, shopfronts and materials (plaster,
 brick, sandstone, glass, concrete) are generated in a shader from the building's
@@ -170,9 +170,10 @@ straight-line distance, not a prescribed route; the road distance is a reference
 not the minimum possible driving distance. The timer continues if a tab is hidden;
 physical motion does not fast-forward through obstacles after a long pause.
 
-The current rules are **sim-v9** (parked trams, surfaces, barriers, traffic
-penalties, stop routes and the region around the bundled cities). Older
-**arcade-v1**, **drift-v2** and **sim-v3** to **sim-v8** challenge URLs
+The current rules are **sim-v10** (parked trams, surfaces, barriers, traffic
+penalties, stop routes, the region around the bundled cities and the full
+connected street area). Older
+**arcade-v1**, **drift-v2** and **sim-v3** to **sim-v9** challenge URLs
 and active online runs are rejected explicitly; their scores are not mixed with
 current leaderboards. Open a new challenge when upgrading.
 
@@ -443,8 +444,8 @@ are excluded). Real-world driving must never rely on this game.
 Roof shapes are simplified and only drawn on regular footprints; others stay flat. Footprint
 parts replace containing outlines and can omit unmodeled portions. Mapped data
 can be incomplete; unmapped objects and heights are not inferred as facts.
-Road rendering and challenge endpoints use the largest strongly connected
-collision-clear drivable component; free-roam ground extends across the extract.
+Road rendering and challenge endpoints use the largest physically connected
+collision-clear drivable area; free-roam ground extends across the extract.
 Open ground is flat; rivers block the car (bundled cities only), but parks and other
 real ground restrictions are not simulated.
 Underground cars remain inside approximate road trenches. Rendering uses merged 180m building chunks, coarse distance LOD,

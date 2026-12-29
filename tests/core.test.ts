@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildGraph, generateChallenge, shortestPath } from "../src/lib/graph";
+import { buildGraph, customChallenge, generateChallenge, shortestPath } from "../src/lib/graph";
 import { buildingHeight, hitsBuilding, prepareBuildings } from "../src/lib/buildings";
 import { createCar, recoverCar, stepCar } from "../src/lib/driving";
 import { grid } from "./fixtures";
@@ -93,6 +93,28 @@ describe("building height, parts and collisions", () => {
       { id: "w2", tags: { "building:part": "yes", height: "45" }, polygons: [{ ...poly, holes: [] }] }];
     const prepared = prepareBuildings(data);
     expect(prepared.buildings.map(b => b.id)).toEqual(["w2"]); expect(prepared.collides([5, 5], 0)).toBe(true);
+  });
+  it("ignores building parts without a mapped height and keeps their outline", () => {
+    const square = (from: number, to: number) => [{
+      outer: [[from, -5], [to, -5], [to, 5], [from, 5], [from, -5]] as Point[], holes: [] as Point[][] }];
+    const data = grid();
+    data.buildings = [{ id: "outline", tags: { building: "yes" }, polygons: square(20, 40) },
+      { id: "inner", tags: { "building:part": "yes" }, polygons: square(25, 30) },
+      { id: "overStreet", tags: { "building:part": "yes" }, polygons: square(100, 140) }];
+    expect(prepareBuildings(data).buildings.map(b => b.id)).toEqual(["outline"]);
+    expect(buildGraph(data, prepareBuildings(data).collides).edges.find(e => e.a === "0-0" && e.b === "1-0")!.enabled).toBe(false);
+    data.buildings = data.buildings.slice(2);
+    expect(buildGraph(data, prepareBuildings(data).collides).edges.every(e => e.enabled)).toBe(true);
+  });
+  it("keeps one-way streets whose legal way back leaves the map", () => {
+    const data = grid();
+    data.nodes.exit = [1200, 0];
+    data.roads.push({ id: "out", nodes: ["4-0", "exit"], tags: { highway: "residential", oneway: "yes" } });
+    const graph = buildGraph(data);
+    expect(graph.component.has("exit")).toBe(true);
+    const picked = customChallenge(data, graph, "exit", "0-0");
+    expect(picked.shortest).toBe(1200);
+    expect(createCar(graph, picked).heading).toBeCloseTo(-Math.PI / 2);
   });
   it("orients collision normals into courtyards and ignores elevated buildings", () => {
     const data = grid();

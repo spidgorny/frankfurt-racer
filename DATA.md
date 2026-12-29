@@ -68,7 +68,7 @@ Darmstadt snapshot: darmstadt-v2-2df7930b1a52
 Wiesbaden snapshot: wiesbaden-v2-2df7930b1a52
 Bad Homburg snapshot: bad-homburg-v2-2df7930b1a52
 Importer: scripts/import_osm.py v2
-Physics/boundaries/challenge generation: sim-v9
+Physics/boundaries/challenge generation: sim-v10
 Schema: 1
 ```
 
@@ -191,9 +191,11 @@ along connected roads, so short structures end up lower. `tunnel=building_passag
 stays flat. This is **not** measured terrain or clearance.
 
 Segments whose sampled centreline collides with simplified building footprints
-are removed before graph connectivity/challenge generation. The largest
-strongly connected component supplies rendered roads and challenge endpoints,
-identically for every driver on the same snapshot/rules. In **sim-v7**, road
+are removed before graph connectivity/challenge generation. A `building:part`
+without any height or level tag is ignored (its outline still stands). The largest
+physically connected area supplies rendered roads and challenge endpoints,
+identically for every driver on the same snapshot/rules; one-way rules do not
+shrink it, but generated routes still have a legal way from start to finish. In **sim-v7**, road
 widths do not constrain ground-level movement: open
 spaces between buildings and shortcuts are allowed. One-way streets and banned
 turns add a 5-second penalty instead of blocking. A barrier mapped on a road node

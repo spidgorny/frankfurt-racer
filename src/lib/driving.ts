@@ -107,10 +107,12 @@ export function createCar(graph: Graph, challenge: Challenge): Car {
   // A picked spawn faces its destination; seeded routes keep their original heading.
   const first = challenge.custom ? shortestPath(graph, challenge.start, challenge.end).path[0] : undefined;
   const outgoing = graph.adj.get(challenge.start)!.find(link => link.edge === first) ??
-    graph.adj.get(challenge.start)!.find(link => graph.component.has(link.to))!;
-  const q = graph.nodes.get(outgoing.to)!;
+    graph.adj.get(challenge.start)!.find(link => graph.component.has(link.to));
+  // A picked spawn can be where a one-way street ends at the map edge, with no legal way out.
+  const edge = outgoing?.edge ?? graph.edges.find(e => e.enabled && (e.a === challenge.start || e.b === challenge.start))!.id;
+  const { a, b } = graph.edges[edge], q = graph.nodes.get(a === challenge.start ? b : a)!;
   return { x: p[0], z: p[1], y: graph.elevations.get(challenge.start) ?? 0,
-    heading: Math.atan2(q[0] - p[0], q[1] - p[1]), speed: 0, edge: outgoing.edge,
+    heading: Math.atan2(q[0] - p[0], q[1] - p[1]), speed: 0, edge,
     vx: 0, vz: 0, vy: 0, drifting: false, elapsed: 0, travelled: 0, phase: "ready", hits: 0, ...resting(),
     checkpoint: 0, penalties: 0, notice: "", noticeUntil: 0 };
 }

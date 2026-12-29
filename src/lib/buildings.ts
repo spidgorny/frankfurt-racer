@@ -82,9 +82,12 @@ export function prepareBuildings(data: Snapshot) {
     ? (postCells.get(cellKey(...p)) ?? []).find(post => distance(p, post) < 1.25) : undefined;
   const all: Building[] = data.buildings.map(b => ({ ...b, ...buildingHeight(b.tags) }));
   // A mapped part replaces its containing outline to avoid solid filled courtyards
-  // and a second roof through the mapped parts.
-  const parts = all.filter(b => b.tags["building:part"] && b.tags["building:part"] !== "no");
-  const buildings = all.filter(b => parts.includes(b) || !parts.some(part =>
+  // and a second roof through the mapped parts. A part without any height says nothing
+  // about its volume, and drawing it at the default height walls off the street below.
+  const isPart = (b: Building) => !!b.tags["building:part"] && b.tags["building:part"] !== "no";
+  const sized = (b: Building) => ["height", "building:levels", "min_height", "building:min_level"].some(k => b.tags[k]);
+  const parts = all.filter(b => isPart(b) && sized(b));
+  const buildings = all.filter(b => parts.includes(b) || !(isPart(b) && !sized(b)) && !parts.some(part =>
     part.polygons.some(p => b.polygons.some(outline => inside(p.outer[0], outline.outer)))));
   const cells = new Map<string, Building[]>();
   for (const b of buildings) for (const poly of b.polygons) {

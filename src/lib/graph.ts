@@ -100,7 +100,9 @@ export function buildGraph(data: Snapshot, collides?: (p: Point, y: number) => b
     for (const e of edges) if (blocked(e, collides)) e.enabled = false;
     for (const [id, links] of adj) adj.set(id, links.filter(link => edges[link.edge].enabled));
   }
-  const component = largestSCC(adj);
+  // One-way rules only cost time, so every physically connected street is playable,
+  // including those whose legal way back leaves the map.
+  const component = largestArea(adj, edges);
   if (component.size < 3) throw new CoverageError("No connected drivable area in this snapshot.");
   const cells: Graph["cells"] = new Map();
   for (const edge of edges) {
@@ -170,34 +172,23 @@ export function gradedElevations(nodes: Map<string, Point>, edges: Edge[]) {
   return elevations;
 }
 
-function largestSCC(adj: Graph["adj"]) {
-  const visited = new Set<string>(), order: string[] = [], reverse = new Map<string, string[]>();
-  for (const [id, links] of adj) {
-    if (!reverse.has(id)) reverse.set(id, []);
-    for (const link of links) { const l = reverse.get(link.to) ?? []; l.push(id); reverse.set(link.to, l); }
+function largestArea(adj: Graph["adj"], edges: Edge[]) {
+  const links = new Map<string, string[]>();
+  for (const e of edges) {
+    if (!e.enabled) continue;
+    for (const [a, b] of [[e.a, e.b], [e.b, e.a]]) {
+      const list = links.get(a);
+      if (list) list.push(b); else links.set(a, [b]);
+    }
   }
+  const visited = new Set<string>();
+  let largest = new Set<string>();
   for (const start of adj.keys()) {
     if (visited.has(start)) continue;
-    const stack: [string, boolean][] = [[start, false]];
-    while (stack.length) {
-      const [id, done] = stack.pop()!;
-      if (done) { order.push(id); continue; }
-      if (visited.has(id)) continue;
-      visited.add(id); stack.push([id, true]);
-      for (const link of adj.get(id) ?? []) if (!visited.has(link.to)) stack.push([link.to, false]);
-    }
-  }
-  visited.clear(); let largest = new Set<string>();
-  for (const start of order.reverse()) {
-    if (visited.has(start)) continue;
-    const component = new Set<string>(), stack = [start];
-    while (stack.length) {
-      const id = stack.pop()!;
-      if (visited.has(id)) continue;
-      visited.add(id); component.add(id);
-      stack.push(...(reverse.get(id) ?? []).filter(n => !visited.has(n)));
-    }
-    if (component.size > largest.size) largest = component;
+    const area = new Set([start]); visited.add(start);
+    for (const id of area) for (const next of links.get(id) ?? [])
+      if (!visited.has(next)) { visited.add(next); area.add(next); }
+    if (area.size > largest.size) largest = area;
   }
   return largest;
 }
@@ -322,8 +313,10 @@ export function customChallenge(data: Snapshot, graph: Graph, start: string, end
   const gap = distance(graph.nodes.get(start)!, graph.nodes.get(end)!);
   if (gap < MIN_PICKED_GAP) throw new CoverageError(`Pick a destination at least ${MIN_PICKED_GAP} m from the start.`);
   const route = shortestPath(graph, start, end);
+  // One-way streets leaving the map can leave no legal route; the picked pair is still drivable.
+  const shortest = Number.isFinite(route.distance) ? route.distance : gap;
   return { id: `${data.version}.0.${RULES}.at-${start}-${end}`, seed: 0, snapshot: data.version, rules: RULES,
-    start, end, shortest: route.distance, alternate: route.distance, minimumDistance: gap, custom: true };
+    start, end, shortest, alternate: shortest, minimumDistance: gap, custom: true };
 }
 
 /** The drivable street node nearest to a map point; tunnels can't be picked from above. */
