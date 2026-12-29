@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { prepareBuildings } from "@/lib/buildings";
 import { buildGraph } from "@/lib/graph";
+import { fetchLod2, moveLod2, withLod2 } from "@/lib/lod2";
 import { Point, snapshotSchema } from "@/lib/model";
 import { Rect, World, inRect, reframe, reframeSnapshot, rectGap } from "@/lib/region";
 import type { CityDetails } from "./scene";
@@ -27,7 +28,8 @@ async function fetchCity(id: string, origin: Point) {
     green: props.green.map(ring), tram: props.tram.map(ring), parking: (props.parking ?? []).map(ring), cycle: []
   } : null;
   const buildings = prepareBuildings(data);
-  return { data, details, buildings, graph: buildGraph(data, buildings.collides) };
+  const shapes = withLod2(buildings, moveLod2(await fetchLod2(id, data.version), move));
+  return { data, details, buildings, shapes, graph: buildGraph(data, buildings.collides) };
 }
 
 type Layer = {
@@ -62,7 +64,7 @@ export function createCityStream(scene: THREE.Scene, world: World, home: string,
     fetchCity(rect.id, origin).then(prepared => {
       if (disposed || layers.get(rect.id) !== layer) return;
       layer.prepared = prepared;
-      layer.buildings = createBuildings(layer.group, prepared.buildings);
+      layer.buildings = createBuildings(layer.group, prepared.shapes);
       scene.add(layer.group);
     }).catch(() => { failed.add(rect.id); layers.delete(rect.id); });
   };
@@ -73,7 +75,7 @@ export function createCityStream(scene: THREE.Scene, world: World, home: string,
       const carParks = details.parking.filter(ring => ring.length > 2).map((ring): StreetObject =>
         ["parking", ring.reduce((a, p) => a + p[0], 0) / ring.length, ring.reduce((a, p) => a + p[1], 0) / ring.length]);
       layer.props = createProps(graph, layer.group, [...details.objects, ...carParks]);
-      layer.facades = createFacades(layer.group, facadeSigns(buildings.buildings, buildings.cells, details.places));
+      layer.facades = createFacades(layer.group, facadeSigns(layer.prepared!.shapes.buildings, layer.prepared!.shapes.cells, details.places));
       createTramTracks(layer.group, graph, details.tram);
       layer.obstacles = tramObstacles(placeTrams(details.tram, graph, buildings.collides));
       layer.trams = createTrams(layer.group, layer.obstacles.trams);

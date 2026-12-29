@@ -17,10 +17,11 @@ import { ROAD_COLOURS, roadMatrix } from "./roadMeshes";
 import { createTileStream } from "./tileStream";
 import { createTrams } from "./tramModel";
 import { Tram } from "@/lib/trams";
+import { Lod2, withLod2 } from "@/lib/lod2";
 import { streamElevation } from "@/lib/terrain";
 import { Place, createFacades, createTramTracks, createTunnels, facadeSigns } from "./city";
 
-export type CityDetails = { objects: StreetObject[]; places: Place[]; green: Point[][]; tram: Point[][]; parking: Point[][]; cycle: Point[][] };
+export type CityDetails = { objects: StreetObject[]; places: Place[]; green: Point[][]; tram: Point[][]; parking: Point[][]; cycle: Point[][]; lod2?: Lod2 };
 export const NO_DETAILS: CityDetails = { objects: [], places: [], green: [], tram: [], parking: [], cycle: [] };
 
 const material = (color: string) => new THREE.MeshStandardMaterial({ color, roughness: .88 });
@@ -158,7 +159,8 @@ export function createScene(host: HTMLElement, graph: Graph, { buildings, cells,
     dummy.updateMatrix(); arrows.setMatrixAt(i, dummy.matrix);
   });
   scene.add(arrows);
-  const town = createBuildings(scene, { buildings, cells });
+  const shapes = withLod2({ buildings, cells }, details.lod2);
+  const town = createBuildings(scene, shapes);
   town.build();
   const car = new THREE.Group(), body = new THREE.Group(); car.add(body);
   car.rotation.order = "YXZ";
@@ -215,7 +217,7 @@ export function createScene(host: HTMLElement, graph: Graph, { buildings, cells,
   const carParks = details.parking.filter(ring => ring.length > 2).map((ring): StreetObject =>
     ["parking", ring.reduce((a, p) => a + p[0], 0) / ring.length, ring.reduce((a, p) => a + p[1], 0) / ring.length]);
   const props = createProps(graph, scene, [...details.objects, ...carParks]);
-  const facades = createFacades(scene, facadeSigns(buildings, cells, details.places));
+  const facades = createFacades(scene, facadeSigns(shapes.buildings, shapes.cells, details.places));
   const tunnels = createTunnels(scene, roads);
   createTramTracks(scene, graph, details.tram);
   const parked = createTrams(scene, trams);

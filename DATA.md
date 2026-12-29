@@ -240,8 +240,21 @@ dome and skillion-style roofs are approximated on simple near-rectangular
 footprints without holes, inside the total height (a skillion slope direction is
 not read from OSM); everything else is flat. Mapped `building:colour` and
 `roof:colour` are used where parseable, otherwise colours derive
-deterministically from the OSM object ID. No missing heights, textures, landmark
-details or roof shapes are claimed accurate.
+deterministically from the OSM object ID. No missing heights, facades or landmark
+details are claimed accurate.
+
+### LoD2 roofs (visual only)
+
+`scripts/import_lod2.py` reads the Hessian INSPIRE WFS "HE Gebäude - 3D LoD2"
+([dataset](https://opendata.hessen.de/de/dataset/3d-gebaudemodell-he-lod2),
+licence [dl-de/by-2-0](https://www.govdata.de/dl-de/by-2-0), © Hessische
+Verwaltung für Bodenmanagement und Geoinformation), matches its objects to OSM
+footprints and writes `public/data/<city>-lod2.json`: roof polygons per OSM ID
+in the snapshot's local frame, in decimetres above building ground. The data is
+modified (projected, simplified, rounded) and that must stay stated. Walls are
+derived from the roof edges, so they can differ from the OSM footprint used for
+collisions. The file carries the snapshot version and is ignored on mismatch.
+Raw downloads are cached in `.local/lod2/` and not redistributed.
 
 Footprints are extruded with holes, merged in 180m chunks, rendered in detail
 nearby and replaced with coarse bounding volumes after 350m, then culled at 950m.

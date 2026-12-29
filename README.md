@@ -134,9 +134,23 @@ there are none on live-streamed OpenStreetMap tiles.
 
 ### Looks
 
-Mapped building and roof colours are used (softened), and gabled, hipped,
-pyramidal, dome and sloped roofs are drawn on regular footprints. Surface car
-parks, fountains, bike lanes and cycleways appear where OSM maps them.
+Bundled cities draw roof shapes from Hesse's official LoD2 building model
+(© Hessische Verwaltung für Bodenmanagement und Geoinformation,
+[dl-de/by-2-0](https://www.govdata.de/dl-de/by-2-0)), matched to the OSM
+footprints (53–91% of footprints, depending on the city). Other buildings and
+streamed map areas use OSM roof tags: gabled, hipped, pyramidal, dome and sloped
+roofs on regular footprints. Windows, doors, shopfronts and materials (plaster,
+brick, sandstone, glass, concrete) are generated in a shader from the building's
+use, height and ID; they are invented, not surveyed. Mapped building and roof
+colours are used (softened). LoD2 changes looks only: collisions stay on the OSM
+footprints. Surface car parks, fountains, bike lanes and cycleways appear where
+OSM maps them.
+
+Refresh LoD2 after re-importing a city (the file must match the snapshot version):
+
+```sh
+python3 scripts/import_lod2.py frankfurt offenbach hanau darmstadt wiesbaden bad-homburg
+```
 
 ### Route types
 

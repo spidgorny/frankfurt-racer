@@ -1,8 +1,10 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { Building, occluders } from "@/lib/buildings";
+import { occluders } from "@/lib/buildings";
+import { Shaped } from "@/lib/lod2";
 import { Point } from "@/lib/model";
-import { roofFor, roofGeometry } from "./roofs";
+import { buildingGeometry } from "./buildingMesh";
+import { STYLE, paintFacades } from "./facadeShader";
 
 type Chunk = {
   near: THREE.BufferGeometry[]; far: THREE.BufferGeometry[]; center: THREE.Vector3;
@@ -10,14 +12,6 @@ type Chunk = {
 };
 type Part = { chunk: Chunk; index: number };
 
-const palette = ["#d9d4c2", "#d0d5d0", "#dec9b3", "#b8cbd1", "#d7c6bb", "#e4decb"];
-const roofPalette = ["#a5644f", "#8d5a4c", "#6f7779", "#b0765a"];
-function mappedColour(value?: string) {
-  const text = value?.trim().toLowerCase().replace(/_/g, "");
-  if (!text) return null;
-  if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/.test(text)) return new THREE.Color(text);
-  return Object.hasOwn(THREE.Color.NAMES, text) ? new THREE.Color(text) : null;
-}
 export function polygonShape(outer: Point[], holes: Point[][]) {
   const shape = new THREE.Shape(outer.map(p => new THREE.Vector2(p[0], -p[1])));
   holes.forEach(ring => shape.holes.push(new THREE.Path(ring.map(p => new THREE.Vector2(p[0], -p[1])))));
@@ -31,15 +25,16 @@ function colored(geometry: THREE.BufferGeometry, color: THREE.Color) {
 }
 
 /** A city's buildings. `build` may be stepped a few milliseconds at a time so streaming doesn't stall a frame. */
-export function createBuildings(scene: THREE.Object3D, { buildings, cells }: { buildings: Building[]; cells: Map<string, Building[]> }) {
+export function createBuildings(scene: THREE.Object3D, { buildings, cells }: { buildings: Shaped[]; cells: Map<string, Shaped[]> }) {
   const chunks = new Map<string, Chunk>(), parts = new Map<string, Part[]>();
-  const buildingMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .94, flatShading: true });
+  const buildingMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, flatShading: true });
   // Buildings in the way are cut out of the merged chunks and redrawn as faint ghosts.
   buildingMaterial.onBeforeCompile = shader => {
     shader.vertexShader = `attribute float hidden;\nvarying float vHidden;\n${shader.vertexShader}`
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvHidden = hidden;");
     shader.fragmentShader = `varying float vHidden;\n${shader.fragmentShader}`
       .replace("#include <clipping_planes_fragment>", "#include <clipping_planes_fragment>\nif (vHidden > .5) discard;");
+    paintFacades(shader);
   };
   const ghostMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .94, flatShading: true,
     transparent: true, opacity: .14, depthWrite: false });
@@ -47,42 +42,27 @@ export function createBuildings(scene: THREE.Object3D, { buildings, cells }: { b
 
   function* generate() {
     for (const b of buildings) {
-      for (const poly of b.polygons) {
+      // LoD2 roof outlines together make one building.
+      for (const poly of b.roofs ? b.polygons.slice(0, 1) : b.polygons) {
         const p = poly.outer[0], key = `${Math.floor(p[0] / 180)},${Math.floor(p[1] / 180)}`;
         const chunk = chunks.get(key) ?? { near: [], far: [], ids: [], meshes: [],
           center: new THREE.Vector3(Math.floor(p[0] / 180) * 180 + 90, 0, Math.floor(p[1] / 180) * 180 + 90) };
         const owned = parts.get(b.id) ?? [];
         owned.push({ chunk, index: chunk.ids.length }); parts.set(b.id, owned);
         chunk.ids.push(b.id);
-        const hash = [...b.id].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 0);
-        const color = new THREE.Color(palette[hash % palette.length]);
-        const mapped = mappedColour(b.tags["building:colour"]), roofColour = mappedColour(b.tags["roof:colour"]);
-        // Soften mapped paint so saturated tags sit with the rest of the city.
-        if (mapped) color.lerp(mapped, .7);
-        const roof = roofFor(b.tags, poly.outer, poly.holes.length, b.height - b.minHeight);
-        let geo: THREE.BufferGeometry = new THREE.ExtrudeGeometry(polygonShape(poly.outer, poly.holes), {
-          depth: b.height - b.minHeight - (roof?.height ?? 0), bevelEnabled: false, steps: 1
-        });
-        geo.rotateX(-Math.PI / 2); geo.translate(0, b.minHeight, 0);
-        geo.computeVertexNormals(); colored(geo, color);
-        if (roof) {
-          const top = roofGeometry(poly.outer, b.height - roof.height, roof);
-          colored(top, roofColour ?? new THREE.Color(roofPalette[hash % roofPalette.length]));
-          const walls = geo;
-          geo = mergeGeometries([walls, top])!; walls.dispose(); top.dispose();
-        } else if (roofColour) {
-          const position = geo.getAttribute("position"), normal = geo.getAttribute("normal"), colors = geo.getAttribute("color");
-          for (let i = 0; i < position.count; i++)
-            if (normal.getY(i) > .9) colors.setXYZ(i, roofColour.r, roofColour.g, roofColour.b);
-        }
+        const { geometry: geo, wall } = buildingGeometry(b, poly, b.roofs);
         geo.translate(-chunk.center.x, 0, -chunk.center.z);
         chunk.near.push(geo);
         const bounds = new THREE.Box3().setFromBufferAttribute(geo.getAttribute("position") as THREE.BufferAttribute);
         const size = bounds.getSize(new THREE.Vector3()), center = bounds.getCenter(new THREE.Vector3());
         const simple = new THREE.BoxGeometry(Math.max(1, size.x), size.y, Math.max(1, size.z)).toNonIndexed();
         simple.translate(center.x, center.y, center.z);
-        // ExtrudeGeometry supplies UVs/normals; BoxGeometry carries those too.
-        colored(simple, color); chunk.far.push(simple);
+        // Distant boxes are plain, but must carry the same attributes to be merged.
+        simple.deleteAttribute("uv");
+        const count = simple.getAttribute("position").count;
+        simple.setAttribute("facade", new THREE.BufferAttribute(new Float32Array(count * 4), 4));
+        simple.setAttribute("style", new THREE.BufferAttribute(new Float32Array(count * 2).map((_, i) => i % 2 ? 0 : STYLE.plain), 2));
+        colored(simple, wall); chunk.far.push(simple);
         chunks.set(key, chunk);
       }
       yield;
