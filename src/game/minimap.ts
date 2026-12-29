@@ -70,16 +70,40 @@ function drawStreets(ctx: CanvasRenderingContext2D, graph: Graph, x: Project, z:
   }
 }
 
-/** The whole city fitted into the canvas. Returns how to turn canvas pixels back into map points. */
+/** What the full map looks at: a zoom over the fitted city and the map point in the middle. */
+export type MapView = { zoom: number; x: number; z: number };
+export const MAX_MAP_ZOOM = 24;
+export const fullView = (graph: Graph): MapView => {
+  const b = extent(graph);
+  return { zoom: 1, x: (b.minX + b.maxX) / 2, z: (b.minZ + b.maxZ) / 2 };
+};
+const fitScale = (b: Bounds, width: number, height: number) =>
+  Math.min((width - 40) / (b.maxX - b.minX), (height - 40) / (b.maxZ - b.minZ));
+const clamp = (n: number, low: number, high: number) => Math.max(low, Math.min(high, n));
+
+/** Zooms about the canvas pixel (px, pz), then drags the map by (dx, dz) pixels. */
+export function moveView(graph: Graph, width: number, height: number, view: MapView, factor: number,
+  px = width / 2, pz = height / 2, dx = 0, dz = 0): MapView {
+  const bounds = extent(graph), fit = fitScale(bounds, width, height);
+  const zoom = clamp(view.zoom * factor, 1, MAX_MAP_ZOOM);
+  if (zoom === 1) return fullView(graph);
+  // The map point under (px, pz) stays under it while the scale changes.
+  const shift = 1 / (fit * view.zoom) - 1 / (fit * zoom);
+  return { zoom,
+    x: clamp(view.x + (px - width / 2) * shift - dx / (fit * zoom), bounds.minX, bounds.maxX),
+    z: clamp(view.z + (pz - height / 2) * shift - dz / (fit * zoom), bounds.minZ, bounds.maxZ) };
+}
+
+/** Draws the city as seen by `view`. Returns how to turn canvas pixels back into map points. */
 export function drawPickerMap(ctx: CanvasRenderingContext2D, width: number, height: number, graph: Graph,
-  water: WaterPolygon[], start: string, end: string, car: { x: number; z: number; heading: number } | null) {
-  const bounds = extent(graph);
-  const scale = Math.min((width - 40) / (bounds.maxX - bounds.minX), (height - 40) / (bounds.maxZ - bounds.minZ));
-  const x = (n: number) => width / 2 + (n - (bounds.minX + bounds.maxX) / 2) * scale;
-  const z = (n: number) => height / 2 + (n - (bounds.minZ + bounds.maxZ) / 2) * scale;
+  water: WaterPolygon[], start: string, end: string, car: { x: number; z: number; heading: number } | null,
+  view: MapView = fullView(graph)) {
+  const scale = fitScale(extent(graph), width, height) * view.zoom;
+  const x = (n: number) => width / 2 + (n - view.x) * scale;
+  const z = (n: number) => height / 2 + (n - view.z) * scale;
   ctx.clearRect(0, 0, width, height);
   drawWater(ctx, water, x, z);
-  drawStreets(ctx, graph, x, z, width, height, Math.max(1.5, Math.min(8, scale * 8)), Math.round(width * height / 22000));
+  drawStreets(ctx, graph, x, z, width, height, Math.max(1.5, Math.min(12, scale * 8)), Math.round(width * height / 22000));
   if (car) {
     ctx.save(); ctx.translate(x(car.x), z(car.z)); ctx.rotate(-car.heading);
     ctx.fillStyle = "#dc4e2f"; ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5;
@@ -92,8 +116,7 @@ export function drawPickerMap(ctx: CanvasRenderingContext2D, width: number, heig
     ctx.fillStyle = "#fff"; ctx.font = "800 12px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.fillText(label, x(a), z(b) + .5);
   }
-  return (px: number, pz: number): Point => [(px - width / 2) / scale + (bounds.minX + bounds.maxX) / 2,
-    (pz - height / 2) / scale + (bounds.minZ + bounds.maxZ) / 2];
+  return (px: number, pz: number): Point => [(px - width / 2) / scale + view.x, (pz - height / 2) / scale + view.z];
 }
 
 const REGION_SPAN = 6000;

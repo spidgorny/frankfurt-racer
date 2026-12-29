@@ -2,7 +2,25 @@ import { describe, expect, it } from "vitest";
 import { buildGraph, customChallenge, nearestNode, shortestPath } from "../src/lib/graph";
 import { createCar } from "../src/lib/driving";
 import { loadCity, resolveChallenge } from "../src/lib/server/challenges";
+import { MAX_MAP_ZOOM, fullView, moveView } from "../src/game/minimap";
 import { grid } from "./fixtures";
+
+describe("zooming the full map", () => {
+  const graph = buildGraph(grid()), full = fullView(graph);
+  it("keeps the point under the cursor in place", () => {
+    const zoomed = moveView(graph, 440, 440, full, 4, 320, 220);
+    const scale = (zoom: number) => zoom * 400 / 800;
+    expect(zoomed.x + 100 / scale(4)).toBeCloseTo(full.x + 100 / scale(1));
+    expect(zoomed.z).toBeCloseTo(full.z);
+  });
+  it("limits zoom and panning, and recentres when zoomed all the way out", () => {
+    const zoomed = moveView(graph, 440, 440, full, 1000);
+    expect(zoomed.zoom).toBe(MAX_MAP_ZOOM);
+    expect(moveView(graph, 440, 440, zoomed, 1, 220, 220, -1e6, 1e6)).toMatchObject({ x: 800, z: 0 });
+    expect(moveView(graph, 440, 440, zoomed, 0)).toEqual(full);
+    expect(moveView(graph, 440, 440, full, 1, 220, 220, 500, 500)).toEqual(full);
+  });
+});
 
 describe("routes picked on the map", () => {
   it("snaps to the nearest road node within reach", () => {

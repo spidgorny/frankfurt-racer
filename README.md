@@ -100,7 +100,9 @@ spawn point (A), click again to place the destination (B), then press **Enter**
 (or **Race this route**) to start. Points snap to a road within 150 m and must be
 at least 100 m apart. Picked routes are limited to the downloaded city snapshot
 (not live-streamed or autobahn areas), become a plain sprint, are shareable via
-`from`/`to` URL parameters and have their own leaderboard.
+`from`/`to` URL parameters and have their own leaderboard. The race is paused while
+this map is open. Zoom with the wheel, a pinch, the on-map buttons or **+**/**−**;
+drag or use the arrow keys to move around; **0** shows the whole city again.
 
 Buildings that hide the car turn see-through. Street names appear on fixed signs
 near mapped road junctions and on the minimap, which zooms in to frame car and
