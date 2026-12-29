@@ -15,6 +15,8 @@ import { createSkyDome } from "./sky";
 import { createDrape } from "./terrain";
 import { ROAD_COLOURS, roadMatrix } from "./roadMeshes";
 import { createTileStream } from "./tileStream";
+import { createTrams } from "./tramModel";
+import { Tram } from "@/lib/trams";
 import { streamElevation } from "@/lib/terrain";
 import { Place, createFacades, createTramTracks, createTunnels, facadeSigns } from "./city";
 
@@ -24,7 +26,7 @@ export const NO_DETAILS: CityDetails = { objects: [], places: [], green: [], tra
 const material = (color: string) => new THREE.MeshStandardMaterial({ color, roughness: .88 });
 export function createScene(host: HTMLElement, graph: Graph, { buildings, cells, collides, posts: barriers }: { buildings: Building[]; cells: Map<string, Building[]>; collides: (p: Point, y: number) => boolean; posts: Point[] },
   challenge: Challenge, onError: (message: string) => void, details: CityDetails = NO_DETAILS, water: WaterPolygon[] = [],
-  location?: { key: string; origin: Point; onElevation: (loaded: boolean) => void }) {
+  location?: { key: string; origin: Point; onElevation: (loaded: boolean) => void }, trams: Tram[] = []) {
   let renderer: THREE.WebGLRenderer;
   try { renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" }); }
   catch { throw new Error("WebGL is unavailable. Enable hardware acceleration or try a WebGL-capable browser."); }
@@ -216,6 +218,7 @@ export function createScene(host: HTMLElement, graph: Graph, { buildings, cells,
   const facades = createFacades(scene, facadeSigns(buildings, cells, details.places));
   const tunnels = createTunnels(scene, roads);
   createTramTracks(scene, graph, details.tram);
+  const parked = createTrams(scene, trams);
   let driven = graph, highway: ReturnType<typeof createHighway> | null = null,
     cities: ReturnType<typeof createCityStream> | null = null, elevate = (x: number, z: number) => void [x, z];
   let tiles: ReturnType<typeof createTileStream> | null = null;
@@ -324,7 +327,7 @@ export function createScene(host: HTMLElement, graph: Graph, { buildings, cells,
     dispose() {
       resize.disconnect(); renderer.domElement.removeEventListener("webglcontextlost", contextLost);
       highway?.dispose(); cities?.dispose(); tiles?.dispose();
-      labels.dispose(); props.dispose(); facades.dispose(); tunnels.dispose(); structures.dispose(); landTexture.dispose();
+      labels.dispose(); parked.dispose(); props.dispose(); facades.dispose(); tunnels.dispose(); structures.dispose(); landTexture.dispose();
       const geometries = new Set<THREE.BufferGeometry>(), materials = new Set<THREE.Material>();
       scene.traverse(o => {
         if (o instanceof THREE.Mesh || o instanceof THREE.Line) {

@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { Building, hitsBuilding } from "@/lib/buildings";
 import { Edge, Graph, cellKey, project } from "@/lib/graph";
 import { Point } from "@/lib/model";
+import { trackHeight } from "@/lib/trams";
 
 export type Place = [kind: "business" | "museum" | "landmark", x: number, z: number, name: string];
 export type FacadeSign = {
@@ -228,23 +229,13 @@ export function createTunnels(scene: THREE.Scene, roads: Edge[]) {
 
 export function createTramTracks(scene: THREE.Object3D, graph: Graph, lines: Point[][]) {
   const pieces: [THREE.Vector3, THREE.Vector3][] = [];
-  const elevated = ([x, z]: Point) => {
-    let height: number | null = null, best = Infinity;
-    for (const edge of graph.cells.get(cellKey(x, z)) ?? []) {
-      if (!edge.enabled) continue;
-      const found = project([x, z], edge);
-      if (found.distance < edge.width / 2 + 3 && found.distance < best) { best = found.distance; height = found.y; }
-    }
-    // Rail-only bridges aren't modelled; leave a gap over the river.
-    return height ?? (graph.inWater([x, z]) ? null : 0);
-  };
   for (const line of lines) for (let i = 1; i < line.length; i++) {
     const a = line[i - 1], b = line[i], length = Math.hypot(b[0] - a[0], b[1] - a[1]);
     if (!length) continue;
     const dx = (b[0] - a[0]) / length, dz = (b[1] - a[1]) / length, count = Math.ceil(length / 6);
     for (let j = 0; j < count; j++) {
       const ends = [j / count, (j + 1) / count].map(t => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] as Point);
-      const heights = ends.map(elevated);
+      const heights = ends.map(end => trackHeight(graph, end));
       if (heights[0] === null || heights[1] === null) continue;
       for (const side of [-.72, .72]) {
         const [p, q] = ends.map(([x, z], k) => new THREE.Vector3(x - dz * side, heights[k]! + .09, z + dx * side));

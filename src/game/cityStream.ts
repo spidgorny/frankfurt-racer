@@ -8,6 +8,8 @@ import { createBuildings, polygonShape } from "./buildingLayer";
 import { createFacades, createTramTracks, facadeSigns } from "./city";
 import { createStreetLabels } from "./labels";
 import { StreetObject, createProps } from "./props";
+import { placeTrams, tramObstacles } from "@/lib/trams";
+import { createTrams } from "./tramModel";
 
 const LOAD_WITHIN = 1500, DROP_BEYOND = 2800;
 
@@ -32,7 +34,8 @@ type Layer = {
   rect: Rect; group: THREE.Group; prepared?: Awaited<ReturnType<typeof fetchCity>>;
   buildings?: ReturnType<typeof createBuildings>; ready: boolean;
   labels?: ReturnType<typeof createStreetLabels>; props?: ReturnType<typeof createProps>;
-  facades?: ReturnType<typeof createFacades>;
+  facades?: ReturnType<typeof createFacades>; trams?: ReturnType<typeof createTrams>;
+  obstacles?: ReturnType<typeof tramObstacles>;
 };
 
 /** Streams the other cities of the region in as the car approaches them. */
@@ -44,7 +47,7 @@ export function createCityStream(scene: THREE.Scene, world: World, home: string,
     const layer = layers.get(id);
     if (!layer) return;
     layers.delete(id); world.open.delete(id);
-    layer.labels?.dispose(); layer.props?.dispose(); layer.facades?.dispose(); layer.buildings?.dispose();
+    layer.labels?.dispose(); layer.props?.dispose(); layer.facades?.dispose(); layer.buildings?.dispose(); layer.trams?.dispose();
     scene.remove(layer.group);
     layer.group.traverse(o => {
       if (!(o instanceof THREE.Mesh || o instanceof THREE.Line)) return;
@@ -72,6 +75,8 @@ export function createCityStream(scene: THREE.Scene, world: World, home: string,
       layer.props = createProps(graph, layer.group, [...details.objects, ...carParks]);
       layer.facades = createFacades(layer.group, facadeSigns(buildings.buildings, buildings.cells, details.places));
       createTramTracks(layer.group, graph, details.tram);
+      layer.obstacles = tramObstacles(placeTrams(details.tram, graph, buildings.collides));
+      layer.trams = createTrams(layer.group, layer.obstacles.trams);
       const park = new THREE.MeshStandardMaterial({ color: "#86ab78", roughness: .9 });
       for (const ring of details.green) if (ring.length > 2) {
         const mesh = new THREE.Mesh(new THREE.ShapeGeometry(polygonShape(ring, [])), park);
@@ -82,10 +87,15 @@ export function createCityStream(scene: THREE.Scene, world: World, home: string,
     onCity(layer.prepared!.data.name);
   };
   const near = (p: Point) => [...layers.values()].filter(layer => layer.ready && inRect(p, layer.rect, 60));
+  const hit = (p: Point, y: number) => near(p).find(layer =>
+    layer.prepared!.buildings.collides(p, y) || layer.obstacles?.collides(p, y));
   return {
-    collides: (p: Point, y: number) => near(p).some(layer => layer.prepared!.buildings.collides(p, y)),
+    collides: (p: Point, y: number) => !!hit(p, y),
     contactNormal(p: Point, y: number, from: Point) {
-      return near(p).find(layer => layer.prepared!.buildings.collides(p, y))?.prepared!.buildings.contactNormal(p, y, from) ?? null;
+      const layer = hit(p, y);
+      if (!layer) return null;
+      const { buildings } = layer.prepared!;
+      return buildings.collides(p, y) ? buildings.contactNormal(p, y, from) : layer.obstacles!.contactNormal(p, y, from);
     },
     update(x: number, z: number, clock: number) {
       for (const rect of world.rects) {

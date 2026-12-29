@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CITIES, Challenge, MODES, Mode, RULES, STEP, Snapshot, snapshotSchema } from "@/lib/model";
 import { CoverageError, Graph, buildGraph, distance, generateChallenge } from "@/lib/graph";
 import { prepareBuildings } from "@/lib/buildings";
+import { placeTrams, tramObstacles } from "@/lib/trams";
 import { Car, Controls, SURFACES, createCar, recoverCar, stepCar, targetNode } from "@/lib/driving";
 import { CityDetails, NO_DETAILS, createScene } from "@/game/scene";
 import { drawMinimap, drawRegionMap } from "@/game/minimap";
@@ -46,6 +47,7 @@ export default function Racer() {
   const recoveries = useRef(0), submitted = useRef(false), starting = useRef(false);
   const boardSequence = useRef(0), activeChallenge = useRef("");
   const loaded = useRef<Omit<World, "challenge"> | null>(null), actions = useRef({ enter: () => {}, next: () => {} });
+  const obstacles = useRef<(p: [number, number], y: number) => boolean>(() => false);
   const [elevation, setElevation] = useState<boolean | null>(null);
   const [world, setWorld] = useState<World | null>(null), [city, setCity] = useState("frankfurt");
   const [mode, setMode] = useState<Mode | undefined>(undefined);
@@ -189,9 +191,14 @@ export default function Racer() {
     setScoreMessage(""); setPhase("ready"); refreshBoard(world.challenge);
     let view: ReturnType<typeof createScene>;
     setElevation(null);
+    const { challenge } = world;
+    const goals = [challenge.start, challenge.end, ...(challenge.checkpoints ?? []).map(stop => stop.node)];
+    const trams = tramObstacles(placeTrams(world.details.tram, world.graph, world.buildings.collides,
+      goals.map(id => world.graph.nodes.get(id)!)));
+    obstacles.current = trams.collides;
     try {
       view = createScene(host.current, world.graph, world.buildings, world.challenge, setError, world.details, world.data.water,
-        { key: world.data.version, origin: world.data.origin, onElevation: setElevation });
+        { key: world.data.version, origin: world.data.origin, onElevation: setElevation }, trams.trams);
     }
     catch (e) { setError(e instanceof Error ? e.message : "Could not initialize the city graphics."); return; }
     let animation = 0, last = performance.now(), accumulator = 0, lastHud = 0, lastMap = 0, disposed = false, padStart = false;
@@ -220,9 +227,11 @@ export default function Racer() {
     });
     else explore(null);
     const collides = (p: [number, number], y: number) =>
-      world.buildings.collides(p, y) || !!stream?.collides(p, y) || !!tiles?.collides(p, y);
+      world.buildings.collides(p, y) || trams.collides(p, y) || !!stream?.collides(p, y) || !!tiles?.collides(p, y);
+    obstacles.current = collides;
     const contactNormal = (p: [number, number], y: number, from: [number, number]) => world.buildings.collides(p, y)
-      ? world.buildings.contactNormal(p, y, from) : stream?.contactNormal(p, y, from) ?? tiles?.contactNormal(p, y, from) ?? null;
+      ? world.buildings.contactNormal(p, y, from)
+      : trams.contactNormal(p, y, from) ?? stream?.contactNormal(p, y, from) ?? tiles?.contactNormal(p, y, from) ?? null;
     const away = (c: Car) => {
       const own = region.current?.rects.find(r => r.id === home);
       return own && rectGap([c.x, c.z], own) > 250 ? region.current : null;
@@ -271,7 +280,7 @@ export default function Racer() {
 
   const recover = useCallback(() => {
     if (!car.current || !world || car.current.phase === "finished") return;
-    car.current = recoverCar(car.current, region.current?.graph ?? world.graph);
+    car.current = recoverCar(car.current, region.current?.graph ?? world.graph, obstacles.current);
     if (car.current.phase === "running") recoveries.current++;
     controls.current = emptyControls(); setNotice("Back on the road. Recovery adds 3 seconds during a race.");
   }, [world]);

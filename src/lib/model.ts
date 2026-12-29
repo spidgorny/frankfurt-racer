@@ -27,7 +27,7 @@ export const snapshotSchema = z.object({
 });
 export type Snapshot = z.infer<typeof snapshotSchema>;
 export type Point = [number, number];
-export const RULES = "sim-v8";
+export const RULES = "sim-v9";
 export const PENALTY_SECONDS = 5;
 export const MODES = { tour: "Sightseeing tour", chargers: "Charger run" } as const;
 export type Mode = keyof typeof MODES;

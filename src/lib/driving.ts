@@ -257,7 +257,7 @@ export function stepCar(car: Car, input: Controls, graph: Graph, challenge: Chal
   }
   return next;
 }
-export function recoverCar(car: Car, graph: Graph): Car {
+export function recoverCar(car: Car, graph: Graph, blocked?: (p: Point, y: number) => boolean): Car {
   let edge = graph.edges[car.edge], pr = project([car.x, car.z], edge);
   let best = pr.distance + Math.abs(pr.y - car.y) * 20;
   for (const candidate of graph.edges) {
@@ -266,8 +266,13 @@ export function recoverCar(car: Car, graph: Graph): Car {
     const score = candidatePoint.distance + Math.abs(candidatePoint.y - car.y) * 20;
     if (score < best) { edge = candidate; pr = candidatePoint; best = score; }
   }
-  return { ...car, ...resting(), x: pr.point[0], z: pr.point[1], y: pr.y, speed: 0, edge: edge.id,
-    vx: 0, vz: 0, vy: 0, drifting: false,
-    heading: Math.atan2(edge.q[0] - edge.p[0], edge.q[1] - edge.p[1]) + (edge.forward ? 0 : Math.PI),
+  const heading = Math.atan2(edge.q[0] - edge.p[0], edge.q[1] - edge.p[1]) + (edge.forward ? 0 : Math.PI);
+  // Back up past a parked obstacle rather than recovering inside it.
+  let [x, z] = pr.point;
+  for (let back = 2; blocked?.([x, z], pr.y) && back <= 40; back += 2) {
+    x = pr.point[0] - Math.sin(heading) * back; z = pr.point[1] - Math.cos(heading) * back;
+  }
+  return { ...car, ...resting(), x, z, y: pr.y, speed: 0, edge: edge.id,
+    vx: 0, vz: 0, vy: 0, drifting: false, heading,
     elapsed: car.elapsed + (car.phase === "running" ? 3 : 0) };
 }

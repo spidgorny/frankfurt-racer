@@ -109,6 +109,12 @@ turns see-through while you are inside; Frankfurt's Theatertunnel is not connect
 to that network and is not shown. Signs, signals and crossings are not enforced.
 None of these details are available for imported cities.
 
+Line 12 trams are parked on straight, street-level stretches of tram track in the
+bundled cities, at least 180 m apart and clear of the start, finish and stops.
+They are solid: the car scrapes along them, so steer round. Positions come only
+from the map data, so every driver meets the same trams; they do not move, and
+there are none on live-streamed OpenStreetMap tiles.
+
 ### Surfaces, rules and barriers
 
 - Mapped `surface` changes grip and road colour: paving stones, stone setts,
@@ -141,9 +147,9 @@ straight-line distance, not a prescribed route; the road distance is a reference
 not the minimum possible driving distance. The timer continues if a tab is hidden;
 physical motion does not fast-forward through obstacles after a long pause.
 
-The current rules are **sim-v8** (surfaces, barriers, traffic penalties, stop
-routes and the region around the bundled cities). Older **arcade-v1**, **drift-v2**
-and **sim-v3** to **sim-v7** challenge URLs
+The current rules are **sim-v9** (parked trams, surfaces, barriers, traffic
+penalties, stop routes and the region around the bundled cities). Older
+**arcade-v1**, **drift-v2** and **sim-v3** to **sim-v8** challenge URLs
 and active online runs are rejected explicitly; their scores are not mixed with
 current leaderboards. Open a new challenge when upgrading.
 
