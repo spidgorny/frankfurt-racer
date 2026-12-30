@@ -66,8 +66,8 @@ const CAPACITY = 24;
 
 export function createTrams(scene: THREE.Object3D) {
   const textures: THREE.Texture[] = [], meshes: { mesh: THREE.InstancedMesh; section: number }[] = [];
-  const solid = (color: string) => new THREE.MeshStandardMaterial({ color, roughness: .6 });
-  const textured = (map: THREE.Texture) => { textures.push(map); return new THREE.MeshStandardMaterial({ map, roughness: .55 }); };
+  const solid = (color: string) => new THREE.MeshStandardMaterial({ color, roughness: .35, metalness: .25 });
+  const textured = (map: THREE.Texture) => { textures.push(map); return new THREE.MeshStandardMaterial({ map, roughness: .3, metalness: .15 }); };
   const tealPaint = solid(TEAL), darkPaint = solid("#20292e"), greyPaint = solid("#8f9a9d");
   const sidePaint = textured(livery(9.4, true, "Steig ein!")), middlePaint = textured(livery(8.3, false, "Wir fahren für die Stadt"));
   const frontPaint = textured(cabFront());

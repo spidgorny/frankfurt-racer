@@ -15,7 +15,9 @@ import { createSkyDome } from "./sky";
 import { createDrape } from "./terrain";
 import { createStations } from "./stations";
 import { tramPlatforms } from "@/lib/trams";
-import { createRoadMeshes, roadMatrix } from "./roadMeshes";
+import { createRoadMeshes, paving, roadMatrix } from "./roadMeshes";
+import { createLighting, SUN_DIRECTION } from "./lighting";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { disposeSurfaces, texturize } from "./surfaces";
 import { createTileStream } from "./tileStream";
 import { createLife } from "./life";
@@ -36,7 +38,7 @@ export function createScene(host: HTMLElement, graph: Graph, { buildings, cells,
   catch { throw new Error("WebGL is unavailable. Enable hardware acceleration or try a WebGL-capable browser."); }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, window.innerWidth < 700 ? 1.25 : 1.7));
   renderer.setClearColor("#c2dfe5"); renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.25;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.1;
   host.appendChild(renderer.domElement);
   renderer.domElement.setAttribute("aria-label", "Third-person 3D city driving view. Controls and route map are next to this view.");
   renderer.domElement.setAttribute("role", "img");
@@ -47,8 +49,7 @@ export function createScene(host: HTMLElement, graph: Graph, { buildings, cells,
   const camera = new THREE.PerspectiveCamera(54, 1, .2, 1600);
   const sky = createSkyDome(), reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   scene.add(sky.mesh);
-  scene.add(new THREE.HemisphereLight("#f0fbff", "#9aa98e", 2.4));
-  const sun = new THREE.DirectionalLight("#ffe3b2", 3.2); sun.position.set(-180, 400, 220); scene.add(sun);
+  const lighting = createLighting(renderer, scene, window.innerWidth < 700);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000), texturize(material("#afc3b0"), "yard"));
   ground.rotation.x = -Math.PI / 2; ground.position.y = -7; scene.add(ground);
   const roads = graph.edges.filter(e => e.enabled && graph.component.has(e.a) && graph.component.has(e.b));
@@ -97,10 +98,11 @@ export function createScene(host: HTMLElement, graph: Graph, { buildings, cells,
   }
   const landTexture = new THREE.CanvasTexture(land);
   landTexture.colorSpace = THREE.SRGBColorSpace; landTexture.anisotropy = 4;
-  const terrainMaterial = texturize(material("#ffffff"), "land"); terrainMaterial.map = landTexture;
+  const terrainMaterial = texturize(material("#d6d2c4"), "land"); terrainMaterial.map = landTexture;
   terrainMaterial.alphaMap = terrainTexture; terrainMaterial.alphaTest = .5;
   // Subdivided so it can bend over hills.
   const terrain = new THREE.Mesh(new THREE.PlaneGeometry(width, depth, Math.ceil(width / 10), Math.ceil(depth / 10)), terrainMaterial);
+  terrain.userData.ground = true;
   terrain.rotation.x = -Math.PI / 2; terrain.position.set((minX + maxX) / 2, -.1, (minZ + maxZ) / 2); scene.add(terrain);
   const corners = [[minX, minZ], [maxX, minZ], [maxX, maxZ], [minX, maxZ]];
   const borderGeometry = new THREE.BufferGeometry().setFromPoints(corners.flatMap(([x, z], i) => {
@@ -113,7 +115,8 @@ export function createScene(host: HTMLElement, graph: Graph, { buildings, cells,
   const ribbon = new THREE.BoxGeometry(1, 1, 1, 1, 1, 16);
   scene.add(...createRoadMeshes(roads));
   const lanes = roads.flatMap(e => [...(e.bikeLeft ? [{ e, side: -1 }] : []), ...(e.bikeRight ? [{ e, side: 1 }] : [])]);
-  const bikeLanes = new THREE.InstancedMesh(ribbon, texturize(new THREE.MeshBasicMaterial({ color: "#a8655a" }), "asphalt"), lanes.length);
+  const bikeLanes = new THREE.InstancedMesh(ribbon, texturize(paving(new THREE.Color("#a8655a")), "asphalt"), lanes.length);
+  bikeLanes.userData.ground = true;
   lanes.forEach(({ e, side }, i) => {
     const offset = side * (e.width / 2 - .75), x = -(e.q[1] - e.p[1]) / e.length * offset, z = (e.q[0] - e.p[0]) / e.length * offset;
     const moved = { ...e, p: [e.p[0] + x, e.p[1] + z] as Point, q: [e.q[0] + x, e.q[1] + z] as Point };
@@ -150,9 +153,11 @@ export function createScene(host: HTMLElement, graph: Graph, { buildings, cells,
   town.build();
   const car = new THREE.Group(), body = new THREE.Group(); car.add(body);
   car.rotation.order = "YXZ";
-  const carBody = material("#ee5a32"), windowMat = material("#254c5a");
+  const carBody = new THREE.MeshPhysicalMaterial({ color: "#e8481f", roughness: .38, metalness: .35, clearcoat: 1, clearcoatRoughness: .06 });
+  const windowMat = new THREE.MeshStandardMaterial({ color: "#1d3947", roughness: .06, metalness: .85 });
   const addBox = (size: [number, number, number], pos: [number, number, number], mat: THREE.Material) => {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), mat); mesh.position.set(...pos); body.add(mesh); return mesh;
+    const radius = Math.min(.14, Math.min(...size) * .45);
+    const mesh = new THREE.Mesh(new RoundedBoxGeometry(...size, 3, radius), mat); mesh.position.set(...pos); body.add(mesh); return mesh;
   };
   addBox([1.85, .55, 4], [0, .7, 0], carBody);
   addBox([1.6, .5, 1.8], [0, 1.17, -.2], windowMat);
@@ -160,7 +165,7 @@ export function createScene(host: HTMLElement, graph: Graph, { buildings, cells,
   addBox([.22, .02, 1.3], [-.3, .99, 1.25], material("#f5e8ce"));
   addBox([.22, .02, 1.3], [.3, .99, 1.25], material("#f5e8ce"));
   addBox([1.85, .12, .15], [0, .95, -2], windowMat);
-  const tyre = material("#25343b"), hubMaterial = material("#b9c2c2");
+  const tyre = material("#25343b"), hubMaterial = new THREE.MeshStandardMaterial({ color: "#d5dde0", roughness: .25, metalness: .9 });
   const wheels = [-.98, .98].flatMap(x => [-1.25, 1.25].map(z => {
     const pivot = new THREE.Group(), spin = new THREE.Group();
     const wheel = new THREE.Mesh(new THREE.CylinderGeometry(.39, .39, .25, 12), tyre);
@@ -176,7 +181,7 @@ export function createScene(host: HTMLElement, graph: Graph, { buildings, cells,
   addBox([.45, .16, .04], [.55, .8, -2.02], brakeLight);
   const reverseLight = addBox([.3, .14, .04], [0, .8, -2.02], new THREE.MeshBasicMaterial({ color: "#ffffff" }));
   reverseLight.visible = false;
-  const shadow = new THREE.Mesh(new THREE.CircleGeometry(2.5, 20), new THREE.MeshBasicMaterial({ color: "#354b43", transparent: true, opacity: .25, depthWrite: false }));
+  const shadow = new THREE.Mesh(new THREE.CircleGeometry(2.5, 20), new THREE.MeshBasicMaterial({ color: "#22332e", transparent: true, opacity: .2, depthWrite: false }));
   shadow.rotation.x = -Math.PI / 2; shadow.scale.y = .65; scene.add(shadow, car);
   const beacon = new THREE.Mesh(new THREE.CylinderGeometry(9, 9, 70, 32, 1, true),
     new THREE.MeshBasicMaterial({ color: "#e7b338", transparent: true, opacity: .15, side: THREE.DoubleSide, depthWrite: false }));
@@ -318,12 +323,14 @@ export function createScene(host: HTMLElement, graph: Graph, { buildings, cells,
         slow = 0;
       }
       drape.update(state.x, state.z, ground, -7);
+      lighting.update(state.x + Math.sin(state.heading) * 45, state.y, state.z + Math.cos(state.heading) * 45,
+        quality !== "low" && (quality === "high" || renderer.getPixelRatio() > 1 || devicePixelRatio <= 1));
       beacon.rotation.y += .002; renderer.render(scene, camera);
     },
     dispose() {
       resize.disconnect(); renderer.domElement.removeEventListener("webglcontextlost", contextLost);
       highway?.dispose(); cities?.dispose(); tiles?.dispose();
-      labels.dispose(); life.dispose(); props.dispose(); platforms?.dispose(); facades.dispose(); tunnels.dispose(); structures.dispose(); landTexture.dispose(); disposeSurfaces();
+      labels.dispose(); life.dispose(); props.dispose(); platforms?.dispose(); facades.dispose(); tunnels.dispose(); structures.dispose(); landTexture.dispose(); disposeSurfaces(); lighting.dispose();
       const geometries = new Set<THREE.BufferGeometry>(), materials = new Set<THREE.Material>();
       scene.traverse(o => {
         if (o instanceof THREE.Mesh || o instanceof THREE.Line) {

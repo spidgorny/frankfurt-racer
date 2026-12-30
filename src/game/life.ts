@@ -10,7 +10,7 @@ const box = (width: number, height: number, length: number, x: number, y: number
   new THREE.BoxGeometry(width, height, length).translate(x, y, z);
 
 function carParts(): [THREE.BufferGeometry, THREE.Material][] {
-  const solid = (color: string, roughness = .55) => new THREE.MeshStandardMaterial({ color, roughness });
+  const solid = (color: string, roughness = .55, metalness = 0) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
   const merge = (pieces: THREE.BufferGeometry[]) => {
     const merged = mergeGeometries(pieces);
     pieces.forEach(piece => piece.dispose());
@@ -23,7 +23,7 @@ function carParts(): [THREE.BufferGeometry, THREE.Material][] {
     new THREE.CylinderGeometry(.34, .34, .24, 10).rotateZ(Math.PI / 2).translate(x * (side - .1), .34, z * (half - .75)))));
   const heads = merge([-.6, .6].map(x => box(.36, .14, .05, x, .76, half)));
   const tails = merge([-.6, .6].map(x => box(.36, .14, .05, x, .76, -half)));
-  return [[body, solid("#ffffff", .4)], [glass, solid("#1c2a33", .2)], [wheels, solid("#171a1c", .9)],
+  return [[body, solid("#ffffff", .28, .4)], [glass, solid("#1c2a33", .08, .85)], [wheels, solid("#171a1c", .9)],
     [heads, new THREE.MeshBasicMaterial({ color: "#fff3cf" })], [tails, new THREE.MeshBasicMaterial({ color: "#a92a22" })]];
 }
 

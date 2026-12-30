@@ -48,7 +48,7 @@ export function createStructures(scene: THREE.Scene, graph: Graph, roads: Edge[]
     [[0, minX], [0, maxX], [1, minZ], [1, maxZ]].some(([axis, v]) => Math.abs(a[axis] - v) < 1 && Math.abs(b[axis] - v) < 1);
 
   const texture = rippleTexture();
-  const surface = new THREE.MeshStandardMaterial({ map: texture, roughness: .35, metalness: .1 });
+  const surface = new THREE.MeshStandardMaterial({ map: texture, roughness: .1, metalness: .35 });
   for (const { outer, holes } of water) {
     const shape = new THREE.Shape(outer.map(p => new THREE.Vector2(p[0], -p[1])));
     holes.forEach(ring => shape.holes.push(new THREE.Path(ring.map(p => new THREE.Vector2(p[0], -p[1])))));

@@ -14,6 +14,8 @@ export const STYLE = {
 const GLSL = `
 varying vec4 vFacade;
 varying vec2 vStyle;
+// How much of this pixel is window glass.
+float glaze = 0.0;
 float hash21(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
 float box(float x, float from, float to) { return step(from, x) * step(x, to); }
 vec3 paintGlass(vec3 sky, float id, float height) {
@@ -55,6 +57,7 @@ vec3 facadeColour(vec3 wall) {
     float frame = max(step(mod(u, 1.5), .09), step(mod(v, 3.6), .32));
     colour = paintGlass(mix(sky, wall, .35), hash21(cell) * 99.0, height);
     colour = mix(colour, wall * .75, frame);
+    glaze = 1.0 - frame;
     if (v < 3.3) colour = mix(vec3(.05, .09, .12), wall * .6, max(step(mod(u, 3.0), .15), step(3.05, v)));
   } else if (style == 6) {
     float gate = box(u, len * .5 - 1.4, len * .5 + 1.4) * box(v, 0.0, 2.6) * step(4.0, len);
@@ -85,6 +88,7 @@ vec3 facadeColour(vec3 wall) {
       vec3 pane = paintGlass(sky, id, height);
       colour = mix(colour, mix(pane, trim * .8, step(mod(u - margin, 1.5), .08)), ribbon);
       colour = mix(colour, colour * .8, box(y, 2.9, 3.1));
+      glaze = ribbon;
     } else {
       float window = box(x, left, left + wide) * box(y, sill, lintel) * inBay * fits;
       float frame = box(x, left - .12, left + wide + .12) * box(y, sill - .1, lintel + .12) * inBay * fits;
@@ -94,6 +98,7 @@ vec3 facadeColour(vec3 wall) {
       pane = mix(pane, trim * .85, step(.8, hash21(vec2(id, 11.0))) * step(lintel - .55, y));
       colour = mix(colour, trim, frame);
       colour = mix(colour, pane, window);
+      glaze = window * (1.0 - bar);
       colour = mix(colour, trim * .9, box(x, left - .18, left + wide + .18) * box(y, sill - .2, sill - .08) * inBay * fits);
       if ((style == 1 || style == 3) && seed > .6) {
         float shutter = max(box(x, left - .55, left - .14), box(x, left + wide + .14, left + wide + .55));
@@ -103,6 +108,7 @@ vec3 facadeColour(vec3 wall) {
     }
     if (ground && shop) {
       float glass = box(x, .18, bay - .18) * box(y, .25, 2.65) * inBay;
+      glaze = max(glaze, glass);
       vec3 awning = .2 + .3 * cos(6.28 * (seed + vec3(0.0, .33, .67)));
       colour = mix(colour, mix(vec3(.06, .11, .14), sky, .15 + .25 * step(1.9, y + x * .3)), glass);
       colour = mix(colour, vec3(.14, .15, .16), glass * step(abs(x - bay * .5), .04));
@@ -143,5 +149,9 @@ export function paintFacades(shader: THREE.WebGLProgramParametersWithUniforms) {
     `#include <color_fragment>
     // Fade to a flat tone before the pattern starts to shimmer.
     float detail = 1.0 - smoothstep(.18, .65, max(fwidth(vFacade.x), fwidth(vFacade.y)));
-    diffuseColor.rgb = mix(facadeAverage(diffuseColor.rgb), facadeColour(diffuseColor.rgb), detail);`);
+    diffuseColor.rgb = mix(facadeAverage(diffuseColor.rgb), facadeColour(diffuseColor.rgb), detail);`)
+    // Window glass mirrors the sky and glints in the sun.
+    .replace("#include <metalnessmap_fragment>", `#include <metalnessmap_fragment>
+    roughnessFactor = mix(roughnessFactor, .08, glaze * detail);
+    metalnessFactor = mix(metalnessFactor, .55, glaze * detail);`);
 }

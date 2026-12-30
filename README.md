@@ -10,6 +10,10 @@ A hemispherical sky dome follows the camera, with soft procedural clouds moving
 in a steady wind. It uses one shader pass without downloaded textures or weather
 services. Cloud movement pauses in hidden tabs and for reduced-motion preferences.
 
+A low sun casts soft real-time shadows, and glass, water, cars and trams reflect a
+generated sky. Setting Quality to "low" turns the shadows off; adaptive quality also
+drops them once it has lowered the resolution to its minimum.
+
 ## Run locally
 
 Node.js 22.24+ (Node 26 used during development):

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { SUN_DIRECTION } from "./lighting";
 
 export function createSkyDome() {
   const uniforms = {
@@ -6,7 +7,8 @@ export function createSkyDome() {
     horizon: { value: new THREE.Color("#c2dfe5") },
     zenith: { value: new THREE.Color("#609bc8") },
     cloudLight: { value: new THREE.Color("#fff8ed") },
-    cloudShade: { value: new THREE.Color("#c1d3df") }
+    cloudShade: { value: new THREE.Color("#c1d3df") },
+    sun: { value: SUN_DIRECTION }
   };
   const material = new THREE.ShaderMaterial({
     uniforms, side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
@@ -19,7 +21,7 @@ export function createSkyDome() {
     `,
     fragmentShader: `
       uniform float time;
-      uniform vec3 horizon, zenith, cloudLight, cloudShade;
+      uniform vec3 horizon, zenith, cloudLight, cloudShade, sun;
       varying vec3 skyDirection;
 
       float hash(vec2 p) {
@@ -52,7 +54,11 @@ export function createSkyDome() {
         float density = cloudNoise(uv + vec2(time * 0.03, time * 0.008));
         float cover = smoothstep(0.48, 0.68, density) * smoothstep(0.015, 0.13, elevation);
         vec3 cloud = mix(cloudShade, cloudLight, smoothstep(0.46, 0.78, density));
-        gl_FragColor = vec4(mix(sky, cloud, cover * 0.94), 1.0);
+        float facing = max(dot(ray, sun), 0.0);
+        sky += vec3(1.0, .72, .42) * pow(facing, 10.0) * .28;
+        sky = mix(sky, cloud, cover * 0.94);
+        sky += vec3(1.0, .9, .68) * (smoothstep(.9992, .9996, facing) * 3.0 + pow(facing, 300.0) * .7) * (1.0 - cover * .8);
+        gl_FragColor = vec4(sky, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
