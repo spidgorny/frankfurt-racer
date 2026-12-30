@@ -658,7 +658,7 @@ export default function Racer() {
         title={muted ? "Enable game sounds" : "Mute game sounds"}>Sound {muted ? "off" : "on"}</button>
       <label className="quality-label">Quality <select aria-label="Graphics quality" value={quality} onChange={e => setQuality(e.target.value as "auto" | "low" | "high")}><option value="auto">Adaptive</option><option value="low">Low</option><option value="high">High</option></select></label>
     </footer>
-    {mapOpen && world && <MapPicker graph={world.graph} water={world.data.water ?? []} start={world.challenge.start} end={world.challenge.end}
+    {mapOpen && world && <MapPicker graph={world.graph} origin={world.data.origin} water={world.data.water ?? []} start={world.challenge.start} end={world.challenge.end}
       car={car.current} nickname={nickname} nicknameError={nickError} onNickname={value => { setNickname(value); setNickError(""); }}
       confirmRef={confirmMap} onConfirm={racePicked} onClose={() => setMapOpen(false)} />}
     {regionOpen && <RegionPicker onPick={(lat, lon) => { setRegionOpen(false); spawnAt(lat, lon); }} onClose={() => setRegionOpen(false)} />}

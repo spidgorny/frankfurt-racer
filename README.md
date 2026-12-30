@@ -2,8 +2,9 @@
 
 A third-person browser time trial on real OpenStreetMap roads and building footprints.
 One shared start and destination, multiple possible routes, no real-time opponents.
-Next.js manages the server; Three.js renders the procedural city. No map tiles,
-proprietary models, Cesium, public Overpass backend, or external fonts are used.
+Next.js manages the server; Three.js renders the procedural city. No map tiles are
+used in the 3D world. No proprietary models, Cesium, public Overpass backend, or
+external fonts are used.
 
 A hemispherical sky dome follows the camera, with soft procedural clouds moving
 in a steady wind. It uses one shader pass without downloaded textures or weather
@@ -189,10 +190,23 @@ mute on this browser. Opening the map or leaving the tab silences audio.
 
 ### Map navigation
 
-The expanded map supports dragging even at the initial whole-city zoom, wheel
-zoom around the pointer and two-finger pinch/drag. Arrow keys pan; +/− zoom;
-0 or the fit button resets the view. Panning is bounded to the loaded map area:
-the static edition cannot discover streets outside its bundled snapshots.
+The expanded map uses Leaflet and zooms from street detail out to countries and
+continents (zoom levels 2–19). Drag, wheel, pinch and keyboard navigation work
+outside the driving area; 0 or the fit button returns to it. The dashed outline
+marks the loaded driving area. Route endpoints must still be on loaded driving
+streets; the city picker's place map can load a different area in the server
+edition. Country-level browsing does not download country-wide 3D assets.
+
+The overview requests **only visible** OpenStreetMap raster tiles on demand.
+No background prefetch, bulk download or offline tile archive is provided.
+Browser HTTP caching and an explicit cross-origin referrer follow the
+[OSMF tile policy](https://operations.osmfoundation.org/policies/tiles/).
+The public service is best-effort, without an SLA; for significant traffic,
+configure an approved provider using `NEXT_PUBLIC_BASEMAP_URL` (a Leaflet URL
+template) and `NEXT_PUBLIC_BASEMAP_ATTRIBUTION` (the provider's required HTML).
+These settings are public build-time values, never secret credentials. The
+background needs a network connection; bundled driving streets and route markers
+remain usable if it fails. Attribution stays visible inside the open map.
 
 ### Looks
 
