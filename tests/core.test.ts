@@ -49,6 +49,15 @@ describe("OSM topology and versioned challenges", () => {
     data.roads.push({ id: "broken", nodes: ["0-0", "missing"], tags: { highway: "residential" } });
     expect(() => buildGraph(data)).toThrow("Missing OSM node");
   });
+  it("closes roads for conditional access only, not for speed or parking conditions", () => {
+    const data = grid();
+    data.roads[0].tags = { highway: "residential", "maxspeed:conditional": "30 @ (22:00-06:00)",
+      "parking:both:fee:conditional": "yes @ (Mo-Fr)" };
+    data.roads[1].tags = { highway: "residential", "motor_vehicle:conditional": "no @ (07:00-09:00)" };
+    const ways = new Set(buildGraph(data).edges.map(e => e.way));
+    expect(ways.has(data.roads[0].id)).toBe(true);
+    expect(ways.has(data.roads[1].id)).toBe(false);
+  });
   it("honours oneway, reverse oneway, roundabouts and specific access overrides", () => {
     const data = grid();
     data.roads[0].tags.oneway = "-1";

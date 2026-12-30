@@ -31,14 +31,17 @@ export const distance = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b
 export const cellKey = (x: number, z: number) => `${Math.floor(x / 64)},${Math.floor(z / 64)}`;
 export class CoverageError extends Error {}
 
+// Time-dependent access closes a road; speed limit or parking conditions do not.
+export const conditionalAccess = (t: Record<string, string>) =>
+  ["access", "vehicle", "motor_vehicle", "motorcar"].some(key => `${key}:conditional` in t);
+
 /** Edges for the drivable roads, numbered from zero and not yet graded. */
 export function roadEdges(nodes: Map<string, Point>, roads: Snapshot["roads"]) {
   const edges: Edge[] = [];
   for (const road of roads) {
     const t = road.tags;
     const access = t.motorcar ?? t.motor_vehicle ?? t.vehicle ?? t.access ?? "yes";
-    if (!["yes", "permissive", "designated"].includes(access) ||
-        Object.keys(t).some(k => k.includes("conditional"))) continue;
+    if (!["yes", "permissive", "designated"].includes(access) || conditionalAccess(t)) continue;
     // A building passage is an ordinary street under an arch, not an underpass.
     const bridge = !!t.bridge && t.bridge !== "no", tunnel = !!t.tunnel && !["no", "building_passage"].includes(t.tunnel);
     const mappedLayer = Number(t.layer);

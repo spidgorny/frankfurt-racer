@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import osmtogeojson from "osmtogeojson";
 import { z } from "zod";
+import { conditionalAccess } from "../graph";
 import { Point, Snapshot, snapshotSchema } from "../model";
 import { HttpError } from "./http";
 
@@ -58,7 +59,7 @@ export function convertProvider(raw: string, location: ImportLocation): Snapshot
   for (const element of data.elements) {
     if (element.type !== "way" || !roadTypes.has(element.tags?.highway ?? "")) continue;
     const t = element.tags ?? {}, access = t.motorcar ?? t.motor_vehicle ?? t.vehicle ?? t.access ?? "yes";
-    if (!["yes", "permissive", "designated"].includes(access) || Object.keys(t).some(k => k.includes("conditional"))) continue;
+    if (!["yes", "permissive", "designated"].includes(access) || conditionalAccess(t)) continue;
     let run: string[] = [];
     const flush = () => { if (run.length > 1) roads.push({ id: String(element.id), nodes: run, tags: filterTags(t) }); run = []; };
     for (const id of element.nodes) {
