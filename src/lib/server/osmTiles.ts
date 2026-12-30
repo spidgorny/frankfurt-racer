@@ -2,12 +2,18 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import osmtogeojson from "osmtogeojson";
 import { z } from "zod";
+import type { MapTile } from "../areas";
 import { Point, Snapshot } from "../model";
-import { OsmTile, TILE_ZOOM, tileBounds } from "../tiles";
+import { TILE_ZOOM, tileBounds } from "../tiles";
+import type { TramFile } from "../trams";
 import { HttpError } from "./http";
 import { getDb } from "./mongo";
+import { Element, Feature, detailQuery, detailsOf } from "./osmFeatures";
+import { convertRoutes, tramQuery } from "./tramRoutes";
 
-const DAY = 86400000, VERSION = 1, MAX_BYTES = 12000000, MAX_QUEUE = 24;
+export type LiveTile = Omit<MapTile, "release" | "source">;
+
+const DAY = 86400000, VERSION = 2, MAX_BYTES = 24000000, MAX_QUEUE = 24;
 const ROADS = "^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$";
 const keptTags = new Set(["highway", "name", "ref", "access", "vehicle", "motor_vehicle", "motorcar", "oneway",
   "junction", "bridge", "tunnel", "layer", "lanes", "width", "surface", "building", "building:part", "height",
@@ -26,27 +32,33 @@ const responseSchema = z.object({
     z.object({ type: z.literal("relation"), id: z.number(), tags, members: z.array(z.object({
       type: z.enum(["node", "way", "relation"]), ref: z.number(), role: z.string()
     })) })
-  ])).max(150000)
+  ])).max(300000)
 });
 
+const overpassBox = (west: number, south: number, east: number, north: number) =>
+  [south, west, north, east].map(n => n.toFixed(6)).join(",");
+
 export function tileQuery(x: number, y: number) {
-  const [west, south, east, north] = tileBounds(x, y);
-  const bbox = [south, west, north, east].map(n => n.toFixed(6)).join(",");
-  return `[out:json][timeout:20][maxsize:33554432];(way["highway"~"${ROADS}"](${bbox});way["building"](${bbox});way["building:part"](${bbox});relation["building"](${bbox});relation["building:part"](${bbox}););(._;>;);out body;`;
+  const bbox = overpassBox(...tileBounds(x, y));
+  return `[out:json][timeout:25][maxsize:67108864];(way["highway"~"${ROADS}"](${bbox});way["building"](${bbox});way["building:part"](${bbox});relation["building"](${bbox});relation["building:part"](${bbox});${detailQuery(bbox)});(._;>;);out body;`;
 }
 
-/** Keeps each road segment and building in exactly one tile, so neighbours never draw it twice. */
-export function convertTile(raw: unknown, x: number, y: number): OsmTile {
+function parse(raw: unknown) {
   const parsed = responseSchema.safeParse(raw);
   // A remark means the server ran out of time or memory and the answer is partial.
   if (!parsed.success || parsed.data.remark) throw new HttpError(502, "OpenStreetMap returned incomplete data.");
-  const data = parsed.data;
+  return parsed.data;
+}
+
+/** Keeps each road segment and building in exactly one tile, so neighbours never draw it twice. */
+export function convertTile(raw: unknown, x: number, y: number): LiveTile {
+  const data = parse(raw);
   const [west, south, east, north] = tileBounds(x, y);
   const owns = ([lon, lat]: Point) => lon >= west && lon < east && lat >= south && lat < north;
   const round = (n: number) => Math.round(n * 1e7) / 1e7;
   const all = new Map<number, Point>();
   for (const e of data.elements) if (e.type === "node") all.set(e.id, [round(e.lon), round(e.lat)]);
-  const nodes: OsmTile["nodes"] = {}, roads: Snapshot["roads"] = [];
+  const nodes: MapTile["nodes"] = {}, roads: Snapshot["roads"] = [];
   for (const element of data.elements) {
     if (element.type !== "way" || !new RegExp(ROADS).test(element.tags?.highway ?? "")) continue;
     let run: string[] = [];
@@ -61,7 +73,8 @@ export function convertTile(raw: unknown, x: number, y: number): OsmTile {
     flush();
   }
   const buildings: Snapshot["buildings"] = [];
-  for (const feature of osmtogeojson(data, { flatProperties: false }).features) {
+  const { features } = osmtogeojson(data, { flatProperties: false });
+  for (const feature of features) {
     const t: Record<string, string> = feature.properties?.tags ?? {};
     if (!(t.building && t.building !== "no") && !(t["building:part"] && t["building:part"] !== "no")) continue;
     const geometry = feature.geometry;
@@ -72,10 +85,11 @@ export function convertTile(raw: unknown, x: number, y: number): OsmTile {
       .map(poly => ({ outer: ring(poly[0]), holes: poly.slice(1).map(ring) }));
     if (polygons.length && owns(polygons[0].outer[0])) buildings.push({ id: String(feature.id), tags: filterTags(t), polygons });
   }
-  return { x, y, timestamp: data.osm3s.timestamp_osm_base, nodes, roads, buildings };
+  return { x, y, timestamp: data.osm3s.timestamp_osm_base, nodes, roads, buildings,
+    ...detailsOf(data.elements as Element[], features as Feature[], [west, south, east, north]) };
 }
 
-export type Cached = { fetchedAt: number; tile: OsmTile };
+export type Cached = { fetchedAt: number; tile: unknown };
 export type TileStore = { get(key: string): Promise<Cached | null>; set(key: string, value: Cached): Promise<void> };
 
 export function diskStore(directory: string): TileStore {
@@ -112,14 +126,14 @@ function defaultStore(): TileStore {
   };
 }
 
-async function download(x: number, y: number): Promise<unknown> {
+async function download(query: string): Promise<unknown> {
   const request = () => fetch(process.env.OVERPASS_URL || "https://overpass-api.de/api/interpreter", {
-    method: "POST", cache: "no-store", signal: AbortSignal.timeout(30000),
+    method: "POST", cache: "no-store", signal: AbortSignal.timeout(40000),
     headers: {
       "User-Agent": process.env.OSM_USER_AGENT || "FrankfurtRacer/0.1 (cached map tiles)",
       "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json"
     },
-    body: new URLSearchParams({ data: tileQuery(x, y) })
+    body: new URLSearchParams({ data: query })
   });
   let response = await request();
   // The public server refuses bursts for a few seconds; wait politely before giving up.
@@ -145,27 +159,27 @@ async function download(x: number, y: number): Promise<unknown> {
 }
 
 /**
- * Serves tiles from the cache and asks OpenStreetMap only for missing or expired ones,
+ * Serves tiles and tram routes from the cache and asks OpenStreetMap only for missing or expired ones,
  * one request at a time, with a pause after errors and a daily cap.
  */
 export function createTileService({ store = defaultStore(), fetcher = download, now = Date.now,
   gapMs = 2000 }: { store?: TileStore; fetcher?: typeof download; now?: () => number; gapMs?: number } = {}) {
-  const pending = new Map<string, Promise<OsmTile>>();
+  const pending = new Map<string, Promise<unknown>>();
   let queue: Promise<unknown> = Promise.resolve(), queued = 0, pausedUntil = 0, day = 0, used = 0;
 
-  async function upstream(x: number, y: number) {
+  async function upstream<T>(query: string, convert: (raw: unknown) => T) {
     if (now() < pausedUntil) throw new HttpError(503, "The OpenStreetMap server asked us to wait. Try again shortly.");
     const today = Math.floor(now() / DAY);
     if (today !== day) { day = today; used = 0; }
     if (used >= (Number(process.env.OSM_DAILY_LIMIT) || 2000)) throw new HttpError(429, "Today's map download limit is reached.");
     used++;
-    try { return convertTile(await fetcher(x, y), x, y); }
+    try { return convert(await fetcher(query)); }
     catch (error) { pausedUntil = now() + 30000; throw error; }
     finally { if (gapMs) await new Promise(resolve => setTimeout(resolve, gapMs)); }
   }
 
-  async function load(key: string, x: number, y: number) {
-    const cached = await store.get(key);
+  async function load<T>(key: string, query: string, convert: (raw: unknown) => T): Promise<T> {
+    const cached = await store.get(key) as { fetchedAt: number; tile: T } | null;
     const ttl = (Number(process.env.OSM_TILE_TTL_DAYS) || 30) * DAY;
     if (cached && now() - cached.fetchedAt < ttl) return cached.tile;
     if (queued >= MAX_QUEUE) {
@@ -173,7 +187,7 @@ export function createTileService({ store = defaultStore(), fetcher = download, 
       throw new HttpError(429, "Too many map downloads are waiting.");
     }
     queued++;
-    const turn = queue.then(() => upstream(x, y)).finally(() => { queued--; });
+    const turn = queue.then(() => upstream(query, convert)).finally(() => { queued--; });
     queue = turn.catch(() => {});
     try {
       const tile = await turn;
@@ -186,16 +200,25 @@ export function createTileService({ store = defaultStore(), fetcher = download, 
     }
   }
 
-  return (x: number, y: number) => {
-    const key = `v${VERSION}-${TILE_ZOOM}-${x}-${y}`;
-    let request = pending.get(key);
+  function once<T>(key: string, query: string, convert: (raw: unknown) => T) {
+    let request = pending.get(key) as Promise<T> | undefined;
     if (!request) {
-      request = load(key, x, y).finally(() => pending.delete(key));
+      request = load(key, query, convert).finally(() => pending.delete(key));
       pending.set(key, request);
     }
     return request;
-  };
+  }
+
+  return Object.assign((x: number, y: number) =>
+    once(`v${VERSION}-${TILE_ZOOM}-${x}-${y}`, tileQuery(x, y), raw => convertTile(raw, x, y)), {
+    /** Tram routes running through [west, south, east, north]. */
+    trams: (bbox: [number, number, number, number]): Promise<TramFile> => {
+      const box = overpassBox(...bbox);
+      return once(`trams-v1-${box}`, tramQuery(box), raw => convertRoutes(parse(raw).elements as Element[]));
+    }
+  });
 }
 
 let service: ReturnType<typeof createTileService> | undefined;
 export const getTile = (x: number, y: number) => (service ??= createTileService())(x, y);
+export const getTrams = (bbox: [number, number, number, number]) => (service ??= createTileService()).trams(bbox);

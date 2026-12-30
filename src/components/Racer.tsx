@@ -271,8 +271,19 @@ export default function Racer() {
     catch (e) { setError(e instanceof Error ? e.message : "Could not initialize the city graphics."); return; }
     const keepClear = goals.map(id => world.graph.nodes.get(id)!);
     traffic = createTraffic([], keepClear);
-    void fetch("/data/trams.json").then(response => response.ok ? response.json() as Promise<TramFile> : Promise.reject(response.status))
-      .then(file => { if (!disposed) traffic = createTraffic(prepareRoutes(file, world.data.origin), keepClear); })
+    const loadTrams = async () => {
+      const get = async (url: string) => {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return await response.json() as TramFile;
+      };
+      const [west, south, east, north] = world.data.bbox, area = parseAreaId(world.data.city);
+      const file = await get("/data/trams.json");
+      // The bundled file covers Hesse; streamed areas elsewhere ask OpenStreetMap.
+      const near = file.routes.some(route => route.line.some(([x, y]) => x > west && x < east && y > south && y < north));
+      return near || !area ? file : get(`/api/trams/${area[0]}/${area[1]}`);
+    };
+    void loadTrams().then(file => { if (!disposed) traffic = createTraffic(prepareRoutes(file, world.data.origin), keepClear); })
       .catch(e => console.warn("Trams unavailable", e));
     let animation = 0, last = performance.now(), accumulator = 0, lastHud = 0, lastMap = 0, disposed = false, padStart = false;
     const still = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -492,7 +503,7 @@ export default function Racer() {
       setSearchResults(result.results);
       setSearchMessage(result.results.length
         ? canImport ? "Load a bounded OSM area through the approved Mapsource provider. Coverage may be incomplete."
-          : "Greater Frankfurt loads quickly. Elsewhere, the first visit downloads streets and buildings from OpenStreetMap and can take a few minutes."
+          : "Greater Frankfurt loads quickly. Elsewhere, the first visit downloads the map from OpenStreetMap and can take a few minutes."
         : "No cities found. Try a different name.");
     } catch (e) { setSearchMessage(e instanceof Error ? e.message : "Search failed. Bundled cities remain available."); }
   }

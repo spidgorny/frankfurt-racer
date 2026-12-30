@@ -38,6 +38,11 @@ export function areaTiles(x: number, y: number): [number, number][] {
   return tiles;
 }
 
+export function areaBounds(x: number, y: number): [number, number, number, number] {
+  const [west, south] = tileBounds(x - HALF, y + HALF - 1), [, , east, north] = tileBounds(x + HALF - 1, y - HALF);
+  return [west, south, east, north];
+}
+
 const byKey = <T,>(key: (item: T) => string) => (a: T, b: T) => {
   const p = key(a), q = key(b);
   return p < q ? -1 : p > q ? 1 : 0;
@@ -79,13 +84,11 @@ export function assembleArea(x: number, y: number, hash: string, tiles: MapTile[
   const district = all(t => t.districts)
     .map(([name, lon, lat]) => ({ name, gap: Math.hypot(...at(lon, lat)) }))
     .sort((a, b) => a.gap - b.gap || byKey<{ name: string }>(d => d.name)(a, b))[0]?.name;
-  const [swWest, swSouth] = tileBounds(x - HALF, y + HALF - 1);
-  const [, , neEast, neNorth] = tileBounds(x + HALF - 1, y - HALF);
   const imported = sorted.find(t => t.source)?.source;
   const timestamp = sorted.map(t => t.timestamp).sort()[0];
   const snapshot: Snapshot = {
     schema: 1, city: areaId(x, y), name: district ?? "OpenStreetMap area",
-    version: `${areaId(x, y)}-v1-${hash}`, origin, bbox: [swWest, swSouth, neEast, neNorth],
+    version: `${areaId(x, y)}-v1-${hash}`, origin, bbox: areaBounds(x, y),
     provenance: {
       provider: imported?.provider ?? "OpenStreetMap",
       source: imported?.source ?? "https://www.openstreetmap.org",

@@ -26,7 +26,7 @@ const fromDisk: TileSource = async (x, y) => {
   } catch { return null; }
 };
 
-// Places nobody imported come from OpenStreetMap, with streets and buildings only.
+// Places nobody imported come from OpenStreetMap, with everything but the surveyed roofs.
 const fromLive: TileSource = async (x, y) => {
   const tile = await getTile(x, y);
   return { ...tile, release: createHash("sha256").update(JSON.stringify(tile)).digest("hex").slice(0, 16) };

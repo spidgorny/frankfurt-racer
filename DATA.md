@@ -27,8 +27,8 @@ bundled cities. Upstream availability does not affect a bundled Frankfurt race.
 
 ### Live tiles
 
-Outside the bundled cities the server fetches zoom-15 squares of roads and
-buildings from an Overpass API (by default the public `overpass-api.de`, subject
+Outside the bundled cities the server fetches zoom-15 squares of the same features
+the importer keeps (see below) from an Overpass API (by default the public `overpass-api.de`, subject
 to its [usage policy](https://dev.overpass-api.de/overpass-doc/en/preface/commons.html);
 override with `OVERPASS_URL`). Requests are serialised, capped per day and cached
 for 30 days. Each road segment and building belongs to exactly one tile. Cached
@@ -133,6 +133,9 @@ Moving trams use `public/data/trams.json` (ODbL): for each `route=tram` relation
 line, up to two directions with their track geometry and stop positions. Refresh it
 with the command below. It moves obstacles, so bump the rules version if it changes.
 
+Where the file has no tram route, the server fetches the area's `route=tram`
+relations from Overpass and converts them the same way (`tramRoutes.ts`).
+
 ```sh
 .venv/bin/python scripts/import_trams.py hessen.osm.pbf
 ```
@@ -189,8 +192,10 @@ Only primary/secondary/tertiary links, primary/secondary/tertiary,
 unclassified/residential/living streets are eligible. No motorway/trunk,
 footway, pedestrian plaza, track or parking/service road is assumed drivable.
 The most specific `motorcar`, `motor_vehicle`, `vehicle`, `access` tag wins.
-Only yes/permissive/designated access is allowed. Conditional restrictions
-exclude the entire way. This is intentionally conservative.
+Only yes/permissive/designated access is allowed. The bundled city import excludes
+any way with a conditional tag, which is intentionally conservative. Live tiles and
+other cities exclude only conditional *access*; speed or parking conditions do not
+close a road.
 
 The raw curated database retains original OSM node IDs, road geometry, access,
 one-way, junction, bridge/tunnel/layer, lanes/width and names. Boundary clipping

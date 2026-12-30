@@ -207,10 +207,10 @@ stream in as you approach them, and the minimap switches to a regional view.
 - Prepared regional roads are the Hessen extract; elsewhere only live streets
   (below) are available.
 
-## Live OpenStreetMap streets
+## Live OpenStreetMap map
 
-The downloaded cities are a pre-cache. Beyond them the game loads ordinary
-streets and buildings directly from OpenStreetMap, in roughly 800 m tiles around
+The downloaded cities are a pre-cache. Beyond them the game loads the map
+directly from OpenStreetMap, in roughly 800 m tiles around
 the car, through `/api/osm/{x}/{y}`.
 
 - The server asks an Overpass API only for tiles it does not have, one request at
@@ -224,9 +224,13 @@ the car, through `/api/osm/{x}/{y}`.
   while or need a retry (every 30 s). For anything beyond personal use, point
   `OVERPASS_URL` at your own or a contracted instance and set `OSM_USER_AGENT`
   to something that identifies you.
-- Live tiles contain roads and buildings only: no turn restrictions, places,
-  street furniture or bridge structures. Tunnels are drawn flat, and streets
-  restricted to residents or destinations are omitted, as in the bundled maps.
+- Live tiles carry what imported tiles do: water, parks, parking, tram and cycle
+  tracks, barriers, turn restrictions, street furniture, sights and place names.
+  Surveyed roofs are not part of OSM, so they are absent. Tunnels are drawn flat,
+  and streets restricted to residents or destinations are omitted, as in the
+  bundled maps.
+- Moving trams outside the Hessen tram file come from OSM route relations through
+  `/api/trams/{x}/{y}` (same queue, cache and limits).
 - Live tiles need a running server and are not available offline.
 
 ## Streamed map areas
@@ -247,9 +251,7 @@ npm run tiles:load                                                    # .local/t
   latitude 50.01–50.23). Run `--help` for the input options.
 - Imported areas load in a second or two. The first visit anywhere else fetches 16
   tiles one at a time and can take minutes or need a retry.
-- Live areas have streets and buildings only: no water, parks, sights, tram
-  tracks, surveyed roofs, turn restrictions or place name. Traffic still appears,
-  and trams run wherever the Hessen tram data reaches.
+- Live areas lack only the surveyed roofs. Buildings use the OSM roof tags.
 - Surveyed LoD2 roofs exist only for buildings in the bundled towns.
 - An area's version hashes its tile contents, so the server verifies an online run
   against the same map. A reload of changed data starts a new leaderboard.
@@ -476,8 +478,8 @@ engine, traffic, pedestrians, multiplayer opponents, terrain that affects
 physics or photorealistic assets. Bridge and ramp heights are estimated (ramps at most 6%),
 and river bridges are drawn as flat decks, not their real architecture. Road widths/layers are approximate; underground roads are
 open trenches rather than modeled tunnel interiors. Conditional and via-way turn restrictions,
-conditional access and lane-level navigation are not simulated (conditional roads
-are excluded). Real-world driving must never rely on this game.
+conditional access and lane-level navigation are not simulated (roads with conditional
+access are excluded). Real-world driving must never rely on this game.
 
 Roof shapes are simplified and only drawn on regular footprints; others stay flat. Footprint
 parts replace containing outlines and can omit unmodeled portions. Mapped data

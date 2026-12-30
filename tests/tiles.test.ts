@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { buildGraph } from "@/lib/graph";
 import { Snapshot } from "@/lib/model";
 import { Cached, TileStore, convertTile, createTileService } from "@/lib/server/osmTiles";
+import { convertRoutes } from "@/lib/server/tramRoutes";
 import { tileAt, tileBounds } from "@/lib/tiles";
 import { createDrivingGraph, localProjection } from "@/lib/tileWorld";
 
@@ -26,6 +27,57 @@ describe("live OSM tiles", () => {
     expect(tile.roads).toHaveLength(1);
     expect(tile.roads[0].nodes).toEqual(["1", "2"]);
     expect(() => convertTile({ ...overpass, remark: "runtime error: timed out" }, x, y)).toThrow();
+  });
+
+  it("gives a live tile the same details as an imported one", () => {
+    let id = 100;
+    const elements: object[] = [];
+    const node = (fx: number, fy: number, tags?: Record<string, string>) => {
+      elements.push({ type: "node", id: ++id, lon: lon(fx), lat: lat(fy), tags });
+      return id;
+    };
+    const way = (points: [number, number][], tags: Record<string, string>, closed = false) => {
+      const nodes = points.map(([a, b]) => node(a, b));
+      elements.push({ type: "way", id: ++id, nodes: closed ? [...nodes, nodes[0]] : nodes, tags });
+      return id;
+    };
+    // A river reaching past the tile is cut at its edge.
+    way([[.5, .1], [1.5, .1], [1.5, .2], [.5, .2]], { natural: "water" }, true);
+    way([[.1, .3], [.2, .3], [.2, .4]], { leisure: "park" }, true);
+    way([[.3, .3], [.4, .3], [.4, .4]], { amenity: "parking", parking: "underground" }, true);
+    way([[.1, .6], [.2, .6]], { railway: "tram" });
+    node(.6, .6, { highway: "traffic_signals" });
+    node(.7, .7, { amenity: "restaurant", name: "Gasthaus" });
+    node(.7, .8, { place: "suburb", name: "Altstadt" });
+    node(1.5, .5, { natural: "tree" });
+    const tile = convertTile({ ...overpass, elements: [...overpass.elements, ...elements] }, x, y);
+    expect(tile.water).toHaveLength(1);
+    expect(Math.max(...tile.water![0].outer.map(p => p[0]))).toBeCloseTo(east, 6);
+    expect(tile.green).toHaveLength(1);
+    expect(tile.parking).toHaveLength(0);
+    expect(tile.tram).toHaveLength(1);
+    expect(tile.objects!.map(o => o[0])).toEqual(["signal"]);
+    expect(tile.places!.map(p => p[3])).toEqual(["Gasthaus"]);
+    expect(tile.districts!.map(d => d[0])).toEqual(["Altstadt"]);
+  });
+
+  it("turns tram route relations into drivable lines with their stops", () => {
+    const route = convertRoutes([
+      { type: "node", id: 1, lon: 8.0, lat: 50 }, { type: "node", id: 2, lon: 8.01, lat: 50 },
+      { type: "node", id: 3, lon: 8.02, lat: 50 },
+      { type: "node", id: 4, lon: 8.0, lat: 50, tags: { name: "A" } },
+      { type: "node", id: 5, lon: 8.02, lat: 50, tags: { name: "B" } },
+      // Mapped against the direction of travel, so both ways need turning.
+      { type: "way", id: 10, nodes: [2, 1], tags: { railway: "tram" } },
+      { type: "way", id: 11, nodes: [3, 2], tags: { railway: "tram" } },
+      { type: "relation", id: 20, tags: { route: "tram", ref: "7" }, members: [
+        { type: "node", ref: 4, role: "stop" }, { type: "way", ref: 10, role: "" }, { type: "way", ref: 11, role: "" },
+        { type: "node", ref: 5, role: "stop" }
+      ] }
+    ]).routes[0];
+    expect(route.line.map(p => p[0])).toEqual([8.0, 8.01, 8.02]);
+    expect(route.stops.map(s => s[1])).toEqual(["A", "B"]);
+    expect(route.to).toBe("B");
   });
 
   it("asks OpenStreetMap once, then serves the cache even when the upstream fails", async () => {
