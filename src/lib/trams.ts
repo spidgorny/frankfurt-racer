@@ -9,6 +9,8 @@ export const TRAM_WIDTH = 2.4;
 // Centres of the three articulated sections, front first, ahead of and behind the middle.
 export const TRAM_SECTIONS = [9.9, 0, -9.9];
 const SECTION_HALF = [5.1, 4.8, 5.1];
+// From the middle of the track to the middle of its platform.
+export const PLATFORM_OFFSET = TRAM_WIDTH / 2 + 1.15;
 export const TRAM_SPEED = 11, TRAM_DWELL = 12, TRAM_HEADWAY = 240, ACCELERATION = 1.1;
 
 export type TramFile = { routes: { ref: string; to: string; line: Point[]; stops: [number, string][] }[] };
@@ -92,6 +94,22 @@ export function trackHeight(graph: Graph, [x, z]: Point) {
     if (found.distance < edge.width / 2 + 3 && found.distance < best) { best = found.distance; height = found.y; }
   }
   return height ?? (graph.inWater([x, z]) ? null : 0);
+}
+
+/** A platform beside the track at every stop, on the right of travel; lines sharing a stop share it. */
+export function tramPlatforms(routes: TramRoute[], graph: Graph) {
+  const platforms: (Pose & { name: string })[] = [], nearby = new Map<string, (Pose & { name: string })[]>();
+  for (const route of routes) for (const [at, name] of route.stops) {
+    const [x, z] = pointAt(route, at), back = pointAt(route, at - 4), front = pointAt(route, at + 4);
+    const heading = Math.atan2(front[0] - back[0], front[1] - back[1]);
+    const y = trackHeight(graph, [x, z]);
+    if (y === null) continue;
+    const same = nearby.get(name) ?? [];
+    const platform = { x: x - Math.cos(heading) * PLATFORM_OFFSET, y, z: z + Math.sin(heading) * PLATFORM_OFFSET, heading, name };
+    if (same.some(p => Math.hypot(p.x - platform.x, p.z - platform.z) < 30 && Math.cos(p.heading - heading) > .5)) continue;
+    same.push(platform); nearby.set(name, same); platforms.push(platform);
+  }
+  return platforms;
 }
 
 /** Every tram within `radius` of a point, at race time `time`. The same for every player. */

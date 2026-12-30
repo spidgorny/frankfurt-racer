@@ -13,6 +13,8 @@ import { createStreetLabels } from "./labels";
 import { StreetObject, createProps } from "./props";
 import { createSkyDome } from "./sky";
 import { createDrape } from "./terrain";
+import { createStations } from "./stations";
+import { tramPlatforms } from "@/lib/trams";
 import { createRoadMeshes, roadMatrix } from "./roadMeshes";
 import { disposeSurfaces, texturize } from "./surfaces";
 import { createTileStream } from "./tileStream";
@@ -205,10 +207,16 @@ export function createScene(host: HTMLElement, graph: Graph, { buildings, cells,
   const tunnels = createTunnels(scene, roads);
   createTramTracks(scene, graph, details.tram);
   const life = createLife(scene);
+  let platforms: ReturnType<typeof createStations> | null = null;
   let driven = graph, highway: ReturnType<typeof createHighway> | null = null,
     cities: ReturnType<typeof createCityStream> | null = null, elevate = (x: number, z: number) => void [x, z];
   let tiles: ReturnType<typeof createTileStream> | null = null;
   return {
+    /** Tram platforms arrive with the line data, after the scene is built. */
+    tramStops(stops: ReturnType<typeof tramPlatforms>) {
+      platforms?.dispose();
+      platforms = createStations(scene, stops.map(({ x, y, z, heading, name }) => ({ x, y, z, name, angle: heading, platform: true })));
+    },
     /** Streams live OpenStreetMap data beyond the bundled cities. The car then drives on the returned graph. */
     stream(options: Parameters<typeof createTileStream>[1]) {
       tiles = createTileStream(scene, options);
@@ -260,6 +268,7 @@ export function createScene(host: HTMLElement, graph: Graph, { buildings, cells,
       ring.position.set(goal[0], goalY + .5 + Math.abs(Math.sin(clock / 260)) * 3, goal[1]);
       ring.scale.setScalar(1 + Math.sin(clock / 130) * .1);
       props.update(clock, state.x, state.z);
+      platforms?.update(state.x, state.z);
       structures.update(clock);
       life.update(streets, clock / 1000, state.x, state.z);
       if (state.drifting) {
@@ -314,7 +323,7 @@ export function createScene(host: HTMLElement, graph: Graph, { buildings, cells,
     dispose() {
       resize.disconnect(); renderer.domElement.removeEventListener("webglcontextlost", contextLost);
       highway?.dispose(); cities?.dispose(); tiles?.dispose();
-      labels.dispose(); life.dispose(); props.dispose(); facades.dispose(); tunnels.dispose(); structures.dispose(); landTexture.dispose(); disposeSurfaces();
+      labels.dispose(); life.dispose(); props.dispose(); platforms?.dispose(); facades.dispose(); tunnels.dispose(); structures.dispose(); landTexture.dispose(); disposeSurfaces();
       const geometries = new Set<THREE.BufferGeometry>(), materials = new Set<THREE.Material>();
       scene.traverse(o => {
         if (o instanceof THREE.Mesh || o instanceof THREE.Line) {

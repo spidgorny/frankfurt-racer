@@ -5,7 +5,7 @@ import { createCar } from "../src/lib/driving";
 import { buildGraph, generateChallenge } from "../src/lib/graph";
 import { Point, snapshotSchema } from "../src/lib/model";
 import { boxDistance, createTraffic, pushOut } from "../src/lib/traffic";
-import { TRAM_DWELL, TRAM_SPEED, TramFile, distanceAt, prepareRoutes, tramsAt } from "../src/lib/trams";
+import { TRAM_DWELL, TRAM_SPEED, TramFile, distanceAt, prepareRoutes, tramPlatforms, tramsAt, PLATFORM_OFFSET } from "../src/lib/trams";
 
 const read = (name: string) => JSON.parse(readFileSync(new URL(`../public/data/${name}.json`, import.meta.url), "utf8"));
 const data = snapshotSchema.parse(read("frankfurt"));
@@ -28,6 +28,23 @@ describe("trams", () => {
       expect(now - last).toBeGreaterThanOrEqual(-1e-6);
       expect(now - last).toBeLessThanOrEqual(TRAM_SPEED * .5 + 1e-6);
       last = now;
+    }
+  });
+
+  it("give each direction its own platform beside the track, once", () => {
+    const route = routes.find(r => r.ref === "16")!, platforms = tramPlatforms([route], graph);
+    expect(tramPlatforms([route, route], graph)).toEqual(platforms);
+    expect(platforms.length).toBeGreaterThan(5);
+    for (const platform of platforms) {
+      // Stepping back to the left of travel lands on the track.
+      const x = platform.x + Math.cos(platform.heading) * PLATFORM_OFFSET;
+      const z = platform.z - Math.sin(platform.heading) * PLATFORM_OFFSET;
+      const off = Math.min(...route.line.slice(1).map((b, i) => {
+        const a = route.line[i], dx = b[0] - a[0], dz = b[1] - a[1];
+        const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1)));
+        return Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t);
+      }));
+      expect(off).toBeLessThan(.5);
     }
   });
 

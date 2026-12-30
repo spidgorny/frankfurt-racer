@@ -1,9 +1,10 @@
 import * as THREE from "three";
 import { Edge, Graph, cellKey, project } from "@/lib/graph";
 import { Point } from "@/lib/model";
+import { createStations } from "./stations";
 
 export type StreetObject = [kind: string, x: number, z: number, value?: number];
-type Placed = { x: number; y: number; z: number; angle: number; width: number };
+type Placed = { x: number; y: number; z: number; angle: number; width: number; side?: number };
 
 const CHUNK = 250, VIEW = 350;
 const ROADSIDE = new Set(["signal", "stop", "give_way", "bus_stop", "lamp", "speed", "sign", "charging", "fuel"]);
@@ -33,7 +34,7 @@ function atKerb(graph: Graph, kind: string, x: number, z: number): Placed | null
   // Keep the side the object was mapped on, defaulting to the right of the way.
   const rightX = -Math.cos(angle), rightZ = Math.sin(angle);
   const side = (x - point[0]) * rightX + (z - point[1]) * rightZ < -.5 ? -1 : 1;
-  return { x: point[0] + rightX * side * clearance, y, z: point[1] + rightZ * side * clearance, angle, width: edge.width };
+  return { x: point[0] + rightX * side * clearance, y, z: point[1] + rightZ * side * clearance, angle, width: edge.width, side };
 }
 
 function textTexture(text: string) {
@@ -127,8 +128,6 @@ export function createProps(graph: Graph, scene: THREE.Object3D, objects: Street
       pole(list, 2.4);
       add(list, new THREE.CircleGeometry(.75, 24), new THREE.MeshBasicMaterial({ map: texture }), [[0, 2.95, -.11]]);
       add(list, new THREE.CircleGeometry(.75, 24).rotateY(Math.PI), new THREE.MeshBasicMaterial({ map: texture }), [[0, 2.95, -.13]]);
-    } else if (kind === "bus_stop") {
-      pole(list, 2.6); add(list, facing(new THREE.CylinderGeometry(.5, .5, .1, 16)), lit("#f2c230"), [[0, 3, 0]]);
     } else if (kind === "sign") {
       pole(list, 2.4); add(list, box(.9, .9, .08), lit("#2562a8"), [[0, 2.8, 0]]);
     } else if (kind === "charging" || kind === "fuel") {
@@ -171,9 +170,13 @@ export function createProps(graph: Graph, scene: THREE.Object3D, objects: Street
       add(list, new THREE.CylinderGeometry(.18, .22, .75, 8), lit("#b9362f"), [[0, .37, 0]]);
     }
   }
+  // Shelters open towards the road.
+  const shelters = createStations(scene, (groups.get("bus_stop") ?? []).map(({ x, y, z, angle, side }) =>
+    ({ x, y, z, angle: side === -1 ? angle + Math.PI : angle })));
   const colours = ["#ff453a", "#ffcc33", "#35d07f"];
   return {
     update(timeMs: number, x: number, z: number) {
+      shelters.update(x, z);
       for (const mesh of meshes) {
         const { center, radius } = mesh.boundingSphere!;
         mesh.visible = Math.hypot(center.x - x, center.z - z) - radius < VIEW;
@@ -186,6 +189,7 @@ export function createProps(graph: Graph, scene: THREE.Object3D, objects: Street
       });
     },
     dispose() {
+      shelters.dispose();
       textures.forEach(t => t.dispose());
       meshes.forEach(mesh => { scene.remove(mesh); mesh.dispose(); });
       // Chunks share geometry and material; dispose each once.

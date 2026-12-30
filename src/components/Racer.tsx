@@ -6,7 +6,7 @@ import { CoverageError, Graph, buildGraph, customChallenge, distance, generateCh
 import MapPicker from "@/components/MapPicker";
 import RegionPicker from "@/components/RegionPicker";
 import { prepareBuildings } from "@/lib/buildings";
-import { TramFile, prepareRoutes } from "@/lib/trams";
+import { TramFile, prepareRoutes, tramPlatforms } from "@/lib/trams";
 import { Life, boxDistance, createTraffic, lifeBoxes, pushOut } from "@/lib/traffic";
 import { Car, Controls, SURFACES, createCar, recoverCar, stepCar, targetNode } from "@/lib/driving";
 import { fetchLod2 } from "@/lib/lod2";
@@ -317,8 +317,12 @@ export default function Racer() {
       const near = file.routes.some(route => route.line.some(([x, y]) => x > west && x < east && y > south && y < north));
       return near || !area ? file : get(assetPath(`/api/trams/${area[0]}/${area[1]}`));
     };
-    void loadTrams().then(file => { if (!disposed) traffic = createTraffic(prepareRoutes(file, world.data.origin), keepClear); })
-      .catch(e => console.warn("Trams unavailable", e));
+    void loadTrams().then(file => {
+      if (disposed) return;
+      const routes = prepareRoutes(file, world.data.origin);
+      traffic = createTraffic(routes, keepClear);
+      view.tramStops(tramPlatforms(routes, world.graph));
+    }).catch(e => console.warn("Trams unavailable", e));
     let animation = 0, last = performance.now(), accumulator = 0, lastHud = 0, lastMap = 0, disposed = false, padStart = false;
     const still = window.matchMedia("(prefers-reduced-motion: reduce)");
     // The neighbouring towns and the autobahn between them join once their data has arrived.

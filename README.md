@@ -164,6 +164,10 @@ None of these details are available for imported cities.
 - **Trams** run every mapped tram line in both directions and stop for 12 seconds
   at each mapped stop. The headway (four minutes) and speed are invented; this is
   not the RMV timetable.
+- **Stops** are drawn in 3D: a shelter with the German "H" sign at mapped bus
+  stops, and a platform with shelter and name board beside the track at tram
+  stops. They are scenery only (no collisions), placed from map points, so they
+  can differ from the real platforms.
 - **Cars** circle nearby streets in the right-hand lane, and others are parked at
   the kerb in front of buildings. **Birds** fly in small flocks overhead.
 
