@@ -6,6 +6,18 @@ Next.js manages the server; Three.js renders the procedural city. No map tiles a
 used in the 3D world. No proprietary models, Cesium, public Overpass backend, or
 external fonts are used.
 
+![Driving toward the Alte Brücke over the Main](docs/screenshots/alte-bruecke.jpg)
+
+| Mainkai riverfront | Zeil |
+|---|---|
+| ![Mainkai along the river](docs/screenshots/mainkai.jpg) | ![Zeil city street](docs/screenshots/zeil.jpg) |
+
+<img src="docs/screenshots/mobile.jpg" alt="Mobile view with touch controls" width="300">
+
+Screenshots are from the Frankfurt challenge. Map data ©
+[OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL);
+roofs © HVBG LoD2 (dl-de/by-2-0); elevation from Mapzen Terrain Tiles.
+
 A hemispherical sky dome follows the camera, with soft procedural clouds moving
 in a steady wind. It uses one shader pass without downloaded textures or weather
 services. Cloud movement pauses in hidden tabs and for reduced-motion preferences.
