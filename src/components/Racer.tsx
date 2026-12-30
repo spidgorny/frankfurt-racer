@@ -6,7 +6,8 @@ import { CoverageError, Graph, buildGraph, customChallenge, distance, generateCh
 import MapPicker from "@/components/MapPicker";
 import RegionPicker from "@/components/RegionPicker";
 import { prepareBuildings } from "@/lib/buildings";
-import { placeTrams, tramObstacles } from "@/lib/trams";
+import { TramFile, prepareRoutes } from "@/lib/trams";
+import { Life, boxDistance, createTraffic, lifeBoxes, pushOut } from "@/lib/traffic";
 import { Car, Controls, SURFACES, createCar, recoverCar, stepCar, targetNode } from "@/lib/driving";
 import { fetchLod2 } from "@/lib/lod2";
 import { areaId, parseAreaId } from "@/lib/areas";
@@ -63,6 +64,8 @@ export default function Racer() {
   const loaded = useRef<Omit<World, "challenge"> | null>(null), actions = useRef({ enter: () => {}, next: () => {} });
   const startRef = useRef(async () => {});
   const obstacles = useRef<(p: [number, number], y: number) => boolean>(() => false);
+  // Seconds since the race began; traffic and trams run on this clock so they are the same for everyone.
+  const raceTime = useRef(0);
   const [elevation, setElevation] = useState<boolean | null>(null);
   const [world, setWorld] = useState<World | null>(null), [city, setCity] = useState("frankfurt");
   const [mode, setMode] = useState<Mode | undefined>(undefined);
@@ -259,14 +262,18 @@ export default function Racer() {
     setElevation(null);
     const { challenge } = world;
     const goals = [challenge.start, challenge.end, ...(challenge.checkpoints ?? []).map(stop => stop.node)];
-    const trams = tramObstacles(placeTrams(world.details.tram, world.graph, world.buildings.collides,
-      goals.map(id => world.graph.nodes.get(id)!)));
-    obstacles.current = trams.collides;
+    let traffic = createTraffic([], []), life: Life = { trams: [], moving: [], parked: [] };
+    raceTime.current = 0;
     try {
       view = createScene(host.current, world.graph, world.buildings, world.challenge, setError, world.details, world.data.water,
-        { key: world.data.version, origin: world.data.origin, onElevation: setElevation }, trams.trams);
+        { key: world.data.version, origin: world.data.origin, onElevation: setElevation });
     }
     catch (e) { setError(e instanceof Error ? e.message : "Could not initialize the city graphics."); return; }
+    const keepClear = goals.map(id => world.graph.nodes.get(id)!);
+    traffic = createTraffic([], keepClear);
+    void fetch("/data/trams.json").then(response => response.ok ? response.json() as Promise<TramFile> : Promise.reject(response.status))
+      .then(file => { if (!disposed) traffic = createTraffic(prepareRoutes(file, world.data.origin), keepClear); })
+      .catch(e => console.warn("Trams unavailable", e));
     let animation = 0, last = performance.now(), accumulator = 0, lastHud = 0, lastMap = 0, disposed = false, padStart = false;
     const still = window.matchMedia("(prefers-reduced-motion: reduce)");
     // The neighbouring towns and the autobahn between them join once their data has arrived.
@@ -293,11 +300,12 @@ export default function Racer() {
     });
     else explore(null);
     const collides = (p: [number, number], y: number) =>
-      world.buildings.collides(p, y) || trams.collides(p, y) || !!stream?.collides(p, y) || !!tiles?.collides(p, y);
-    obstacles.current = collides;
+      world.buildings.collides(p, y) || !!stream?.collides(p, y) || !!tiles?.collides(p, y);
+    // Recovery must also steer clear of whatever is standing or driving there.
+    obstacles.current = (p, y) => collides(p, y) || lifeBoxes(life).some(box => Math.abs(y - box.y) < 2 && boxDistance(p, box) < 2);
     const contactNormal = (p: [number, number], y: number, from: [number, number]) => world.buildings.collides(p, y)
       ? world.buildings.contactNormal(p, y, from)
-      : trams.contactNormal(p, y, from) ?? stream?.contactNormal(p, y, from) ?? tiles?.contactNormal(p, y, from) ?? null;
+      : stream?.contactNormal(p, y, from) ?? tiles?.contactNormal(p, y, from) ?? null;
     const away = (c: Car) => {
       const own = region.current?.rects.find(r => r.id === home);
       return own && rectGap([c.x, c.z], own) > 250 ? region.current : null;
@@ -316,13 +324,16 @@ export default function Racer() {
       if (paused) { animation = requestAnimationFrame(render); return; }
       while (accumulator >= STEP) {
         const before = car.current.phase;
+        raceTime.current += STEP;
+        life = traffic.at(graph, [car.current.x, car.current.z], raceTime.current, collides);
         car.current = stepCar(car.current, pad.input, graph, world.challenge, collides, STEP, contactNormal);
+        if (car.current.phase === "running") car.current = pushOut(car.current, lifeBoxes(life), (p, y) => !collides(p, y));
         accumulator -= STEP;
         if (before === "running" && car.current.phase === "finished") {
           setPhase("finished"); void finishRef.current(car.current, world);
         }
       }
-      view.draw(car.current, delta * 1000, qualityRef.current);
+      view.draw(car.current, delta * 1000, qualityRef.current, life);
       if (now - lastHud > 100) {
         const goal = world.graph.nodes.get(targetNode(car.current, world.challenge))!, c = car.current;
         // Name the nearest town once the home city is behind.
@@ -397,6 +408,7 @@ export default function Racer() {
     }
     if (car.current) {
       car.current = { ...createCar(world.graph, world.challenge), phase: "running" };
+      raceTime.current = 0;
       submitted.current = false; recoveries.current = 0; controls.current = emptyControls(); setPhase("running");
     }
     starting.current = false; setPreparing(false);
@@ -404,7 +416,7 @@ export default function Racer() {
   }
   function restart() {
     if (!world || !car.current) return;
-    car.current = createCar(world.graph, world.challenge); token.current = null; submitted.current = false;
+    car.current = createCar(world.graph, world.challenge); token.current = null; submitted.current = false; raceTime.current = 0;
     recoveries.current = 0; controls.current = emptyControls(); setPhase("ready"); setScoreMessage("");
   }
   function newRoute() {

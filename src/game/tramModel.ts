@@ -1,11 +1,11 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { TRAM_WIDTH, Tram } from "@/lib/trams";
+import { TRAM_SECTIONS, TRAM_WIDTH, Tram } from "@/lib/trams";
 
 const TEAL = "#17aab3", GLASS = "#16242b";
 const SIDE = TRAM_WIDTH / 2;
-// Centre and length of the three articulated sections, front towards +z.
-const SECTIONS: [number, number][] = [[9.9, 10.2], [0, 8.4], [-9.9, 10.2]];
+// Lengths of the three articulated sections, front first.
+const LENGTHS = [10.2, 8.4, 10.2];
 
 function canvasTexture(width: number, height: number, draw: (context: CanvasRenderingContext2D) => void) {
   const canvas = document.createElement("canvas"); canvas.width = width; canvas.height = height;
@@ -61,59 +61,74 @@ function cabFront() {
 const box = (width: number, height: number, length: number, x: number, y: number, z: number, tilt = 0) =>
   new THREE.BoxGeometry(width, height, length).rotateX(tilt).translate(x, y, z);
 
-export function createTrams(scene: THREE.Object3D, trams: Tram[]) {
-  const textures: THREE.Texture[] = [];
-  if (!trams.length) return { dispose() {} };
+// Room for every tram near the player.
+const CAPACITY = 24;
+
+export function createTrams(scene: THREE.Object3D) {
+  const textures: THREE.Texture[] = [], meshes: { mesh: THREE.InstancedMesh; section: number }[] = [];
   const solid = (color: string) => new THREE.MeshStandardMaterial({ color, roughness: .6 });
   const textured = (map: THREE.Texture) => { textures.push(map); return new THREE.MeshStandardMaterial({ map, roughness: .55 }); };
-  const teal: THREE.BufferGeometry[] = [], dark: THREE.BufferGeometry[] = [], grey: THREE.BufferGeometry[] = [];
-  const ends: THREE.BufferGeometry[] = [], cars: THREE.BufferGeometry[] = [], middle: THREE.BufferGeometry[] = [];
+  const tealPaint = solid(TEAL), darkPaint = solid("#20292e"), greyPaint = solid("#8f9a9d");
+  const sidePaint = textured(livery(9.4, true, "Steig ein!")), middlePaint = textured(livery(8.3, false, "Wir fahren für die Stadt"));
+  const frontPaint = textured(cabFront());
 
-  for (const [z, length] of SECTIONS) {
-    const cab = z !== 0;
+  TRAM_SECTIONS.forEach((z, section) => {
+    const length = LENGTHS[section], cab = z !== 0, half = length / 2;
+    const teal: THREE.BufferGeometry[] = [], dark: THREE.BufferGeometry[] = [], grey: THREE.BufferGeometry[] = [];
+    const ends: THREE.BufferGeometry[] = [], sides: THREE.BufferGeometry[] = [];
     // Side profile of the body; cab ends slope back towards the roof.
-    const front = z > 0 ? .7 : 0, back = z < 0 ? .7 : 0, half = length / 2;
+    const front = z > 0 ? .7 : 0, back = z < 0 ? .7 : 0;
     const profile = new THREE.Shape([new THREE.Vector2(-half, .45), new THREE.Vector2(half, .45), new THREE.Vector2(half, 1.45),
       new THREE.Vector2(half - front, 3.05), new THREE.Vector2(half - front - (front ? .25 : 0), 3.2),
       new THREE.Vector2(-half + back + (back ? .25 : 0), 3.2), new THREE.Vector2(-half + back, 3.05), new THREE.Vector2(-half, 1.45)]);
     teal.push(new THREE.ExtrudeGeometry(profile, { depth: TRAM_WIDTH, bevelEnabled: false })
-      .rotateY(-Math.PI / 2).translate(SIDE, 0, z));
-    const inner = z - Math.sign(z) * .35, panel = length - (cab ? .8 : .1);
-    for (const side of [-1, 1]) (cab ? cars : middle).push(new THREE.PlaneGeometry(panel, 2.6)
+      .rotateY(-Math.PI / 2).translate(SIDE, 0, 0));
+    const inner = -Math.sign(z) * .35, panel = length - (cab ? .8 : .1);
+    for (const side of [-1, 1]) sides.push(new THREE.PlaneGeometry(panel, 2.6)
       .rotateY(side * Math.PI / 2).translate(side * (SIDE + .012), 1.75, inner));
-    dark.push(box(TRAM_WIDTH - .3, .35, length - 1.4, 0, .32, z));
+    dark.push(box(TRAM_WIDTH - .3, .35, length - 1.4, 0, .32, 0));
     for (const at of [-.28, .28]) for (const side of [-1, 1])
-      dark.push(new THREE.CylinderGeometry(.33, .33, .14, 10).rotateZ(Math.PI / 2).translate(side * .75, .42, z + at * length));
-    grey.push(box(1.7, .3, length * .55, 0, 3.33, z));
+      dark.push(new THREE.CylinderGeometry(.33, .33, .14, 10).rotateZ(Math.PI / 2).translate(side * .75, .42, at * length));
+    grey.push(box(1.7, .3, length * .55, 0, 3.33, 0));
     if (cab) {
-      const direction = Math.sign(z), nose = z + direction * half;
+      const direction = Math.sign(z), nose = direction * half;
       const tilt = Math.atan2(.7, 1.6), height = Math.hypot(.7, 1.6);
       ends.push(new THREE.PlaneGeometry(TRAM_WIDTH - .08, height).rotateX(-tilt)
         .rotateY(direction > 0 ? 0 : Math.PI).translate(0, 2.26, nose - direction * .33));
       teal.push(box(TRAM_WIDTH - .2, .7, .2, 0, .8, nose));
+    } else {
+      // Gangway bellows and the pantograph travel with the middle section.
+      for (const at of [-4.5, 4.5]) dark.push(box(TRAM_WIDTH - .25, 2.6, .65, 0, 1.75, at));
+      dark.push(box(.08, .08, 1.5, 0, 3.9, -.45, -.7), box(.08, .08, 1.5, 0, 4.75, -.45, .7), box(1.6, .06, .12, 0, 5.22, 0),
+        box(.9, .1, .9, 0, 3.52, 0));
     }
-  }
-  for (const z of [-4.5, 4.5]) dark.push(box(TRAM_WIDTH - .25, 2.6, .65, 0, 1.75, z));
-  // Pantograph.
-  dark.push(box(.08, .08, 1.5, 0, 3.9, -.45, -.7), box(.08, .08, 1.5, 0, 4.75, -.45, .7), box(1.6, .06, .12, 0, 5.22, 0),
-    box(.9, .1, .9, 0, 3.52, 0));
 
-  const parts: [THREE.BufferGeometry[], THREE.Material][] = [
-    [teal, solid(TEAL)], [dark, solid("#20292e")], [grey, solid("#8f9a9d")],
-    [cars, textured(livery(9.4, true, "Steig ein!"))], [middle, textured(livery(8.3, false, "Wir fahren für die Stadt"))],
-    [ends, textured(cabFront())]];
+    const parts: [THREE.BufferGeometry[], THREE.Material][] = [
+      [teal, tealPaint], [dark, darkPaint], [grey, greyPaint], [sides, cab ? sidePaint : middlePaint], [ends, frontPaint]];
+    for (const [pieces, material] of parts) {
+      if (!pieces.length) continue;
+      // Extruded and box geometries differ in indexing, which merging can't mix.
+      const flat = pieces.map(piece => piece.index ? piece.toNonIndexed() : piece);
+      const mesh = new THREE.InstancedMesh(mergeGeometries(flat), material, CAPACITY);
+      new Set([...pieces, ...flat]).forEach(piece => piece.dispose());
+      mesh.count = 0; mesh.frustumCulled = false;
+      scene.add(mesh); meshes.push({ mesh, section });
+    }
+  });
+
   const dummy = new THREE.Object3D();
-  for (const [pieces, material] of parts) {
-    // Extruded and box geometries differ in indexing, which merging can't mix.
-    const flat = pieces.map(piece => piece.index ? piece.toNonIndexed() : piece);
-    const mesh = new THREE.InstancedMesh(mergeGeometries(flat), material, trams.length);
-    new Set([...pieces, ...flat]).forEach(piece => piece.dispose());
-    trams.forEach((tram, i) => {
-      dummy.position.set(tram.x, tram.y, tram.z); dummy.rotation.y = tram.heading; dummy.updateMatrix();
-      mesh.setMatrixAt(i, dummy.matrix);
-    });
-    mesh.computeBoundingSphere();
-    scene.add(mesh);
-  }
-  return { dispose() { textures.forEach(texture => texture.dispose()); } };
+  return {
+    update(trams: Tram[]) {
+      const count = Math.min(CAPACITY, trams.length);
+      for (const { mesh, section } of meshes) {
+        for (let i = 0; i < count; i++) {
+          const at = trams[i].sections[section];
+          dummy.position.set(at.x, at.y, at.z); dummy.rotation.y = at.heading; dummy.updateMatrix();
+          mesh.setMatrixAt(i, dummy.matrix);
+        }
+        mesh.count = count; mesh.instanceMatrix.needsUpdate = true;
+      }
+    },
+    dispose() { textures.forEach(texture => texture.dispose()); }
+  };
 }

@@ -118,11 +118,18 @@ turns see-through while you are inside; Frankfurt's Theatertunnel is not connect
 to that network and is not shown. Signs, signals and crossings are not enforced.
 None of these details are available for imported cities.
 
-Line 12 trams are parked on straight, street-level stretches of tram track in the
-bundled cities, at least 180 m apart and clear of the start, finish and stops.
-They are solid: the car scrapes along them, so steer round. Positions come only
-from the map data, so every driver meets the same trams; they do not move, and
-there are none on live-streamed OpenStreetMap tiles.
+### City life
+
+- **Trams** run every mapped tram line in both directions and stop for 12 seconds
+  at each mapped stop. The headway (four minutes) and speed are invented; this is
+  not the RMV timetable.
+- **Cars** circle nearby streets in the right-hand lane, and others are parked at
+  the kerb in front of buildings. **Birds** fly in small flocks overhead.
+
+Trams and cars are solid: the car is pushed aside, so steer round. They depend only
+on the map and the race clock, so every driver meets the same ones. They do not
+react to you, signals or each other (cars are only hidden where they would overlap
+a tram).
 
 ### Surfaces, rules and barriers
 
@@ -170,10 +177,10 @@ straight-line distance, not a prescribed route; the road distance is a reference
 not the minimum possible driving distance. The timer continues if a tab is hidden;
 physical motion does not fast-forward through obstacles after a long pause.
 
-The current rules are **sim-v10** (parked trams, surfaces, barriers, traffic
-penalties, stop routes, the region around the bundled cities and the full
+The current rules are **sim-v12** (moving trams and traffic, surfaces, barriers,
+traffic penalties, stop routes, the region around the bundled cities and the full
 connected street area). Older
-**arcade-v1**, **drift-v2** and **sim-v3** to **sim-v9** challenge URLs
+**arcade-v1**, **drift-v2** and **sim-v3** to **sim-v11** challenge URLs
 and active online runs are rejected explicitly; their scores are not mixed with
 current leaderboards. Open a new challenge when upgrading.
 
@@ -240,8 +247,9 @@ npm run tiles:load                                                    # .local/t
   latitude 50.01–50.23). Run `--help` for the input options.
 - Imported areas load in a second or two. The first visit anywhere else fetches 16
   tiles one at a time and can take minutes or need a retry.
-- Live areas have streets and buildings only: no water, parks, sights, trams,
-  surveyed roofs, turn restrictions or place name.
+- Live areas have streets and buildings only: no water, parks, sights, tram
+  tracks, surveyed roofs, turn restrictions or place name. Traffic still appears,
+  and trams run wherever the Hessen tram data reaches.
 - Surveyed LoD2 roofs exist only for buildings in the bundled towns.
 - An area's version hashes its tile contents, so the server verifies an online run
   against the same map. A reload of changed data starts a new leaderboard.

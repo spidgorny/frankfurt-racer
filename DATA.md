@@ -79,7 +79,7 @@ Darmstadt snapshot: darmstadt-v2-2df7930b1a52
 Wiesbaden snapshot: wiesbaden-v2-2df7930b1a52
 Bad Homburg snapshot: bad-homburg-v2-2df7930b1a52
 Importer: scripts/import_osm.py v2
-Physics/boundaries/challenge generation: sim-v10
+Physics/boundaries/challenge generation: sim-v12
 Schema: 1
 ```
 
@@ -126,10 +126,16 @@ The importer also writes `<city>-props.json` under the same ODbL terms:
 - `cycle`: separate cycleway lines.
 
 Add `--props-only` to the command above to regenerate only those files without
-touching road/building snapshots. Apart from `tram`, which also places the parked
-tram obstacles, they are visual scenery, not part of physics or challenge rules.
-Regenerating them can therefore move trams (bump the rules version if it does).
-Coverage depends entirely on what OSM mappers recorded.
+touching road/building snapshots. They are visual scenery, not part of physics or
+challenge rules. Coverage depends entirely on what OSM mappers recorded.
+
+Moving trams use `public/data/trams.json` (ODbL): for each `route=tram` relation
+line, up to two directions with their track geometry and stop positions. Refresh it
+with the command below. It moves obstacles, so bump the rules version if it changes.
+
+```sh
+.venv/bin/python scripts/import_trams.py hessen.osm.pbf
+```
 
 The city snapshot itself holds what affects play, so every driver on a version
 shares it: `barriers` (bollard, block and jersey-barrier positions), `restrictions`

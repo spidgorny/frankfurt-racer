@@ -1,7 +1,7 @@
 /* Only self-hosted game assets are cached. API responses and scores never are. */
-const CACHE = "frankfurt-racer-shell-sim-v11";
+const CACHE = "frankfurt-racer-shell-sim-v12";
 const AREAS = "frankfurt-racer-areas", KEPT_AREAS = 6;
-const CORE = ["/", "/data/frankfurt.json", "/data/frankfurt-props.json", "/data/frankfurt-lod2.json", "/data/highways.json", "/data/areas.json"];
+const CORE = ["/", "/data/frankfurt.json", "/data/frankfurt-props.json", "/data/frankfurt-lod2.json", "/data/highways.json", "/data/areas.json", "/data/trams.json"];
 self.addEventListener("install", event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);

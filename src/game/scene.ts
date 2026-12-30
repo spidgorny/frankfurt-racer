@@ -15,8 +15,8 @@ import { createSkyDome } from "./sky";
 import { createDrape } from "./terrain";
 import { ROAD_COLOURS, roadMatrix } from "./roadMeshes";
 import { createTileStream } from "./tileStream";
-import { createTrams } from "./tramModel";
-import { Tram } from "@/lib/trams";
+import { createLife } from "./life";
+import { Life } from "@/lib/traffic";
 import { Lod2, withLod2 } from "@/lib/lod2";
 import { streamElevation } from "@/lib/terrain";
 import { Place, createFacades, createTramTracks, createTunnels, facadeSigns } from "./city";
@@ -27,7 +27,7 @@ export const NO_DETAILS: CityDetails = { objects: [], places: [], green: [], tra
 const material = (color: string) => new THREE.MeshStandardMaterial({ color, roughness: .88 });
 export function createScene(host: HTMLElement, graph: Graph, { buildings, cells, collides, posts: barriers }: { buildings: Building[]; cells: Map<string, Building[]>; collides: (p: Point, y: number) => boolean; posts: Point[] },
   challenge: Challenge, onError: (message: string) => void, details: CityDetails = NO_DETAILS, water: WaterPolygon[] = [],
-  location?: { key: string; origin: Point; onElevation: (loaded: boolean) => void }, trams: Tram[] = []) {
+  location?: { key: string; origin: Point; onElevation: (loaded: boolean) => void }) {
   let renderer: THREE.WebGLRenderer;
   try { renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" }); }
   catch { throw new Error("WebGL is unavailable. Enable hardware acceleration or try a WebGL-capable browser."); }
@@ -220,7 +220,7 @@ export function createScene(host: HTMLElement, graph: Graph, { buildings, cells,
   const facades = createFacades(scene, facadeSigns(shapes.buildings, shapes.cells, details.places));
   const tunnels = createTunnels(scene, roads);
   createTramTracks(scene, graph, details.tram);
-  const parked = createTrams(scene, trams);
+  const life = createLife(scene);
   let driven = graph, highway: ReturnType<typeof createHighway> | null = null,
     cities: ReturnType<typeof createCityStream> | null = null, elevate = (x: number, z: number) => void [x, z];
   let tiles: ReturnType<typeof createTileStream> | null = null;
@@ -253,7 +253,7 @@ export function createScene(host: HTMLElement, graph: Graph, { buildings, cells,
       };
       return cities;
     },
-    draw(state: Car, frameMs: number, quality: "auto" | "low" | "high") {
+    draw(state: Car, frameMs: number, quality: "auto" | "low" | "high", streets: Life) {
       car.position.set(state.x, state.y + .08, state.z); car.rotation.y = state.heading;
       const road = driven.edges[state.edge], found = project([state.x, state.z], road);
       // Tilt with the ramp the car is actually on.
@@ -277,6 +277,7 @@ export function createScene(host: HTMLElement, graph: Graph, { buildings, cells,
       ring.scale.setScalar(1 + Math.sin(clock / 130) * .1);
       props.update(clock, state.x, state.z);
       structures.update(clock);
+      life.update(streets, clock / 1000, state.x, state.z);
       if (state.drifting) {
         const wheels = [-.75, .75].map(offset => new THREE.Vector3(
           state.x + Math.cos(state.heading) * offset - Math.sin(state.heading) * 1.2, state.y + .14,
@@ -329,7 +330,7 @@ export function createScene(host: HTMLElement, graph: Graph, { buildings, cells,
     dispose() {
       resize.disconnect(); renderer.domElement.removeEventListener("webglcontextlost", contextLost);
       highway?.dispose(); cities?.dispose(); tiles?.dispose();
-      labels.dispose(); parked.dispose(); props.dispose(); facades.dispose(); tunnels.dispose(); structures.dispose(); landTexture.dispose();
+      labels.dispose(); life.dispose(); props.dispose(); facades.dispose(); tunnels.dispose(); structures.dispose(); landTexture.dispose();
       const geometries = new Set<THREE.BufferGeometry>(), materials = new Set<THREE.Material>();
       scene.traverse(o => {
         if (o instanceof THREE.Mesh || o instanceof THREE.Line) {
