@@ -141,6 +141,13 @@ a tram).
 - Mapped bollards, blocks and jersey barriers are solid. Removable, rising and
   flexible bollards, gates and those that permit cars are left open.
 
+### Sound
+
+Engine revs, tyre/skid noise, wind, impacts, checkpoints and start/finish cues are
+synthesized locally with Web Audio (no downloaded or third-party audio assets).
+Sound starts after a keyboard/touch gesture. The **Sound on/off** button remembers
+mute on this browser. Opening the map or leaving the tab silences audio.
+
 ### Looks
 
 Roads, pavements, ground and lawns use small textures generated in the browser

@@ -15,6 +15,7 @@ import { tileAt, tileBounds } from "@/lib/tiles";
 import { CityDetails, NO_DETAILS, createScene } from "@/game/scene";
 import { drawMinimap, drawRegionMap } from "@/game/minimap";
 import { loadRegion } from "@/game/loadRegion";
+import { createAudio } from "@/game/audio";
 import { Highways, Rect, cityRects, rectGap } from "@/lib/region";
 type Region = { graph: Graph; rects: Rect[]; region: { places: Highways["places"] } };
 
@@ -84,12 +85,37 @@ export default function Racer() {
   const [quality, setQuality] = useState<"auto" | "low" | "high">("auto"), qualityRef = useRef(quality);
   const [showBoard, setShowBoard] = useState(false), [notice, setNotice] = useState("");
   const [online, setOnline] = useState(true);
+  const audio = useRef<ReturnType<typeof createAudio> | null>(null);
+  const [muted, setMuted] = useState(false);
   const [picked, setPicked] = useState<{ start: string; end: string } | null>(null);
   const [mapOpen, setMapOpen] = useState(false), mapOpenRef = useRef(false);
   const confirmMap = useRef(() => {}), autoStart = useRef(false);
   // The area drawn at random for a plain visit; it stays out of the address so a reload draws again.
   const randomArea = useRef<string | null>(null);
   useEffect(() => { mapOpenRef.current = mapOpen; if (mapOpen) controls.current = emptyControls(); }, [mapOpen]);
+
+  useEffect(() => {
+    const sound = createAudio(setNotice); audio.current = sound;
+    try {
+      const silent = localStorage.getItem("racer-muted") === "true";
+      setMuted(silent); sound.setMuted(silent);
+    } catch { setNotice("Sound preference cannot be saved on this browser."); }
+    const unlock = () => sound.unlock();
+    const silence = () => { if (car.current) sound.update(car.current, true); };
+    window.addEventListener("pointerdown", unlock); window.addEventListener("keydown", unlock);
+    window.addEventListener("blur", silence); document.addEventListener("visibilitychange", silence);
+    return () => {
+      window.removeEventListener("pointerdown", unlock); window.removeEventListener("keydown", unlock);
+      window.removeEventListener("blur", silence); document.removeEventListener("visibilitychange", silence);
+      sound.dispose(); audio.current = null;
+    };
+  }, []);
+  function toggleSound() {
+    const next = !muted; setMuted(next); audio.current?.setMuted(next);
+    if (!next) audio.current?.unlock();
+    try { localStorage.setItem("racer-muted", String(next)); }
+    catch { setNotice("Sound preference cannot be saved on this browser."); }
+  }
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
@@ -332,7 +358,7 @@ export default function Racer() {
       const pad = readGamepad(controls.current);
       if (pad.start && !padStart) actions.current.enter();
       padStart = pad.start;
-      if (paused) { animation = requestAnimationFrame(render); return; }
+      if (paused) { audio.current?.update(car.current, true); animation = requestAnimationFrame(render); return; }
       while (accumulator >= STEP) {
         const before = car.current.phase;
         raceTime.current += STEP;
@@ -344,6 +370,7 @@ export default function Racer() {
           setPhase("finished"); void finishRef.current(car.current, world);
         }
       }
+      audio.current?.update(car.current, document.hidden || !document.hasFocus());
       view.draw(car.current, delta * 1000, qualityRef.current, life);
       if (now - lastHud > 100) {
         const goal = world.graph.nodes.get(targetNode(car.current, world.challenge))!, c = car.current;
@@ -366,7 +393,7 @@ export default function Racer() {
       animation = requestAnimationFrame(render);
     };
     animation = requestAnimationFrame(render);
-    return () => { disposed = true; cancelAnimationFrame(animation); view.dispose(); car.current = null; };
+    return () => { disposed = true; cancelAnimationFrame(animation); audio.current?.update(state, true); view.dispose(); car.current = null; };
   }, [world, refreshBoard]);
 
   const recover = useCallback(() => {
@@ -613,6 +640,8 @@ export default function Racer() {
     <footer className="bottom-bar"><div className="keyboard-help"><kbd>ENTER</kbd><span>start</span><span className="help-divider" /><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>drive · S brakes, then reverses</span><span className="help-divider" /><kbd>SPACE</kbd><span>handbrake</span><span className="help-divider" /><kbd>R</kbd><span>recover</span></div>
       <button className="mobile-board text-button" onClick={() => setShowBoard(v => !v)}>{showBoard ? "Back to race" : "Challenge & times"}</button>
       <details className="help"><summary>How to play</summary><div><h2>Take the long way. Or don’t.</h2><p>Choose a nickname, then press Enter. W / ↑ is the accelerator, A D / ← → turn the front wheels, S / ↓ is the brake. Hold S once stopped to select reverse, and W to go forward again. The car has weight and tyre grip: brake before corners, expect understeer when too fast, and tap Space to break the rear loose for a drift. A gamepad works too (triggers, left stick, A for handbrake, Start). Phones and tablets have pedal and DRIFT buttons.</p><p>Click the minimap (or press M) to open the full map, pick your start and destination, and press Enter to race. The race is paused while the map is open; zoom with the wheel, a pinch or + and −, and drag to move around. Reach the dancing circle however you like, including open spaces between buildings. Road edges do not block you. Driving the wrong way up a one-way street or making a banned turn costs 5 seconds. Buildings, bollards and the marked city-extract boundary are solid; bridge/tunnel heights still matter. Cobbles, setts and loose surfaces have less grip. Sights and Chargers routes visit numbered stops in order. Signs, signals and crossings are scenery and are not enforced. The arrow shows your next stop, not a required route. R returns you to a nearby road for a 3-second penalty. The timer keeps counting in a background tab.</p><p>Each physics change uses a new rules version and leaderboard. OSM coverage varies. Heights without mapped values use deterministic defaults. In the bundled cities most roof shapes come from Hesse’s LoD2 building model (© Hessische Verwaltung für Bodenmanagement und Geoinformation, dl-de/by-2-0); windows, doors and materials are invented, and solid walls follow the OpenStreetMap footprints. Casual scores are unverified, not cheat-proof. Frankfurt works offline after installation; online sharing and scores need a reachable server.</p></div></details>
+      <button type="button" className="text-button sound-toggle" aria-pressed={!muted} onClick={toggleSound}
+        title={muted ? "Enable game sounds" : "Mute game sounds"}>Sound {muted ? "off" : "on"}</button>
       <label className="quality-label">Quality <select aria-label="Graphics quality" value={quality} onChange={e => setQuality(e.target.value as "auto" | "low" | "high")}><option value="auto">Adaptive</option><option value="low">Low</option><option value="high">High</option></select></label>
     </footer>
     {mapOpen && world && <MapPicker graph={world.graph} water={world.data.water ?? []} start={world.challenge.start} end={world.challenge.end}
