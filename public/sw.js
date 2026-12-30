@@ -1,7 +1,7 @@
 /* Only self-hosted game assets are cached. API responses and scores never are. */
 const ROOT = new URL("./", self.location.href).pathname;
 const PREFIX = `frankfurt-racer-shell-${encodeURIComponent(ROOT)}-`;
-const CACHE = `${PREFIX}sim-v12-building-fade-6`;
+const CACHE = `${PREFIX}sim-v12-village-spawn-7`;
 const AREAS = `frankfurt-racer-areas-${encodeURIComponent(ROOT)}`, KEPT_AREAS = 6;
 const CORE = ["/", "/data/frankfurt.json", "/data/frankfurt-props.json", "/data/frankfurt-lod2.json", "/data/highways.json", "/data/areas.json", "/data/trams.json"]
   .map(path => ROOT + path.slice(1));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MapTile, areaId, areaTiles, assembleArea, parseAreaId } from "@/lib/areas";
+import { MapTile, areaAt, areaId, areaTiles, assembleArea, parseAreaId } from "@/lib/areas";
 import { snapshotSchema } from "@/lib/model";
 import { buildWorld, Highways } from "@/lib/region";
 import { loadArea } from "@/lib/server/mapTiles";
@@ -20,6 +20,13 @@ function tile(tx: number, ty: number, release = "a"): MapTile {
 const tiles = areaTiles(x, y).map(([tx, ty]) => tile(tx, ty));
 
 describe("streamed map areas", () => {
+  it("centres an area on the nearest tile corner and rejects unsupported coordinates", () => {
+    const [west, south, east, north] = tileBounds(x, y), width = east - west, height = north - south;
+    expect(areaAt(west + width * .1, north - height * .1)).toEqual([x, y]);
+    expect(areaAt(east - width * .1, south + height * .1)).toEqual([x + 1, y + 1]);
+    for (const [lon, lat] of [[NaN, 50], [8, 90], [181, 50]])
+      expect(() => areaAt(lon, lat)).toThrow("outside the supported");
+  });
   it("accepts only well formed area ids", () => {
     expect(parseAreaId(areaId(x, y))).toEqual([x, y]);
     for (const id of ["frankfurt", "at-1-1", "at-99999-1", "at-17174-11100-x"]) expect(parseAreaId(id)).toBeNull();

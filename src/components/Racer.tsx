@@ -10,8 +10,9 @@ import { TramFile, prepareRoutes } from "@/lib/trams";
 import { Life, boxDistance, createTraffic, lifeBoxes, pushOut } from "@/lib/traffic";
 import { Car, Controls, SURFACES, createCar, recoverCar, stepCar, targetNode } from "@/lib/driving";
 import { fetchLod2 } from "@/lib/lod2";
-import { areaId, parseAreaId } from "@/lib/areas";
-import { tileAt, tileBounds } from "@/lib/tiles";
+import { Area, areaAt, areaId, parseAreaId } from "@/lib/areas";
+import { mapCoordinates } from "@/lib/mapCoordinates";
+import { prepareSpawn } from "@/lib/spawn";
 import { CityDetails, NO_DETAILS, createScene } from "@/game/scene";
 import { drawMinimap, drawRegionMap } from "@/game/minimap";
 import { loadRegion } from "@/game/loadRegion";
@@ -203,6 +204,7 @@ export default function Racer() {
         return { data, buildings, graph: buildGraph(data, buildings.collides), details };
       });
     prepared.then(({ data, buildings, graph, details }) => {
+      if (picked && !graph.component.has(picked.start)) graph = buildGraph(data, buildings.collides, picked.start);
       loaded.current = { data, buildings, graph, details };
       let challenge: Challenge;
       try {
@@ -531,10 +533,31 @@ export default function Racer() {
     setLoading(true);
     expectedVersion.current = null; setPicked(null); setCity(id); setCityPicker(false); setQuery(""); setSearchMessage(""); setSearchResults([]);
   }
-  /** Drives the map area around the tile corner nearest to a place. */
+  async function loadSpawn(lat: number, lon: number, signal?: AbortSignal) {
+    if (STATIC_SITE) throw new Error("Loading new villages requires the server edition. This static edition uses bundled streets only.");
+    if (preparing || importing) throw new Error("Another area is loading. Wait for it to finish.");
+    const [x, y] = areaAt(lon, lat), id = areaId(x, y);
+    setImporting(true);
+    try {
+      const timeout = AbortSignal.timeout(180000);
+      const cancelled = signal ? AbortSignal.any([signal, timeout]) : timeout;
+      const area = await request<Area>(`/api/areas/${x}/${y}`, undefined, cancelled);
+      const data = snapshotSchema.parse(area.snapshot);
+      if (data.city !== id) throw new Error("The returned streets do not match the selected area.");
+      const { buildings, graph, challenge } = prepareSpawn(data, mapCoordinates(data.origin).point(lat, lon));
+      cancelled.throwIfAborted();
+      loaded.current = { data, buildings, graph, details: { ...NO_DETAILS, ...area.details } };
+      expectedVersion.current = data.version; autoStart.current = false;
+      controls.current = emptyControls();
+      setMode(undefined); setPicked({ start: challenge.start, end: challenge.end }); setSeed(0); setCity(id);
+      setCityPicker(false); setRegionOpen(false); setMapOpen(true);
+      setNotice("Streets loaded. Your spawn is on the nearest driving street. Pick a destination, or race the suggested route.");
+    } finally { setImporting(false); }
+  }
+  /** Search and the place picker share the same cache-first village loader. */
   function spawnAt(lat: number, lon: number) {
-    const [x, y] = tileAt(lon, lat), [west, south, east, north] = tileBounds(x, y);
-    chooseCity(areaId(x + (lon - west > east - lon ? 1 : 0), y + (north - lat > lat - south ? 1 : 0)));
+    setNotice("Loading this area's streets from cache or OpenStreetMap. A first visit can take a few minutes.");
+    void loadSpawn(lat, lon).catch(e => setNotice(e instanceof Error ? e.message : "The selected area could not be loaded."));
   }
   async function search(event: React.FormEvent) {
     event.preventDefault(); setSearchMessage("Searching Tachyon…"); setSearchResults([]);
@@ -658,8 +681,10 @@ export default function Racer() {
         title={muted ? "Enable game sounds" : "Mute game sounds"}>Sound {muted ? "off" : "on"}</button>
       <label className="quality-label">Quality <select aria-label="Graphics quality" value={quality} onChange={e => setQuality(e.target.value as "auto" | "low" | "high")}><option value="auto">Adaptive</option><option value="low">Low</option><option value="high">High</option></select></label>
     </footer>
-    {mapOpen && world && <MapPicker graph={world.graph} origin={world.data.origin} water={world.data.water ?? []} start={world.challenge.start} end={world.challenge.end}
+    {/* Keyed so picked node IDs never outlive the streets they belong to. */}
+    {mapOpen && world && <MapPicker key={world.data.version} graph={world.graph} origin={world.data.origin} water={world.data.water ?? []} start={world.challenge.start} end={world.challenge.end}
       car={car.current} nickname={nickname} nicknameError={nickError} onNickname={value => { setNickname(value); setNickError(""); }}
+      onLoadSpawn={STATIC_SITE ? undefined : (point, signal) => { const [lat, lon] = mapCoordinates(world.data.origin).latLng(point); return loadSpawn(lat, lon, signal); }}
       confirmRef={confirmMap} onConfirm={racePicked} onClose={() => setMapOpen(false)} />}
     {regionOpen && <RegionPicker onPick={(lat, lon) => { setRegionOpen(false); spawnAt(lat, lon); }} onClose={() => setRegionOpen(false)} />}
     {(notice || scoreMessage) && <div className="notice" role="status"><span>{phase === "finished" ? scoreMessage || notice : notice}</span><button aria-label="Dismiss message" onClick={() => { setNotice(""); if (phase === "finished") setScoreMessage(""); }}>×</button></div>}

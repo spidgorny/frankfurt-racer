@@ -90,7 +90,7 @@ export function blocked(e: Edge, collides: (p: Point, y: number) => boolean) {
   return false;
 }
 
-export function buildGraph(data: Snapshot, collides?: (p: Point, y: number) => boolean): Graph {
+export function buildGraph(data: Snapshot, collides?: (p: Point, y: number) => boolean, anchor?: string): Graph {
   const nodes = new Map(Object.entries(data.nodes));
   const adj: Graph["adj"] = new Map([...nodes.keys()].map(id => [id, []]));
   const inWater = waterTest(data.water ?? []);
@@ -105,7 +105,7 @@ export function buildGraph(data: Snapshot, collides?: (p: Point, y: number) => b
   }
   // One-way rules only cost time, so every physically connected street is playable,
   // including those whose legal way back leaves the map.
-  const component = largestArea(adj, edges);
+  const component = largestArea(adj, edges, anchor);
   if (component.size < 3) throw new CoverageError("No connected drivable area in this snapshot.");
   const cells: Graph["cells"] = new Map();
   for (const edge of edges) {
@@ -175,7 +175,7 @@ export function gradedElevations(nodes: Map<string, Point>, edges: Edge[]) {
   return elevations;
 }
 
-function largestArea(adj: Graph["adj"], edges: Edge[]) {
+function largestArea(adj: Graph["adj"], edges: Edge[], anchor?: string) {
   const links = new Map<string, string[]>();
   for (const e of edges) {
     if (!e.enabled) continue;
@@ -191,9 +191,10 @@ function largestArea(adj: Graph["adj"], edges: Edge[]) {
     const area = new Set([start]); visited.add(start);
     for (const id of area) for (const next of links.get(id) ?? [])
       if (!visited.has(next)) { visited.add(next); area.add(next); }
+    if (anchor && area.has(anchor)) return area;
     if (area.size > largest.size) largest = area;
   }
-  return largest;
+  return anchor ? new Set<string>() : largest;
 }
 
 // A binary heap: areas have tens of thousands of junctions.

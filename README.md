@@ -196,9 +196,15 @@ mute on this browser. Opening the map or leaving the tab silences audio.
 The expanded map uses Leaflet and zooms from street detail out to countries and
 continents (zoom levels 2–19). Drag, wheel, pinch and keyboard navigation work
 outside the driving area; 0 or the fit button returns to it. The dashed outline
-marks the loaded driving area. Route endpoints must still be on loaded driving
-streets; the city picker's place map can load a different area in the server
-edition. Country-level browsing does not download country-wide 3D assets.
+marks the loaded driving area. In the server edition, select **Spawn (A)** and
+click any village outside it to load that area's streets and buildings: cached
+tiles are used first, and missing tiles are requested from OSM. The spawn snaps
+to a driving street within 1 km of the click, and a nearby destination is
+suggested, including in villages without alternate-route junctions. You can then
+choose another destination on the loaded streets. Loading shows progress, can be
+cancelled by closing the map, and leaves the previous area intact on error.
+The static GitHub Pages edition cannot load new villages. Country-level browsing
+does not download country-wide 3D assets.
 
 The overview requests **only visible** OpenStreetMap raster tiles on demand.
 No background prefetch, bulk download or offline tile archive is provided.

@@ -36,6 +36,7 @@ function challengeFor(snapshot: Snapshot, graph: Graph, match: RegExpMatchArray)
   const [, , seed, , mode, start, end] = match;
   if (!start) return generateChallenge(snapshot, graph, Number(seed), mode as Mode | undefined);
   try {
+    if (!graph.component.has(start)) graph = buildGraph(snapshot, prepareBuildings(snapshot).collides, start);
     // Picked routes always carry seed 0, so one pair of points has one leaderboard.
     if (seed === "0") return customChallenge(snapshot, graph, start, end);
     throw new CoverageError("Invalid challenge ID.");

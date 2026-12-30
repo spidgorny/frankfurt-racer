@@ -12,6 +12,7 @@ import "leaflet/dist/leaflet.css";
 type Props = {
   origin: Point; bounds: Bounds; graph?: Graph; water?: WaterPolygon[]; areas?: Bounds[]; roads?: Point[][];
   start?: string; end?: string; car?: { x: number; z: number; heading: number } | null;
+  pendingSpawn?: Point | null;
   onPick: (point: Point) => void;
 };
 const NO_WATER: WaterPolygon[] = [], NO_AREAS: Bounds[] = [], NO_ROADS: Point[][] = [];
@@ -66,9 +67,9 @@ export default function WorldMap({ origin, bounds, graph, water = NO_WATER, area
       const markers = L.layerGroup().addTo(instance);
       updateMarkers.current = () => {
         markers.clearLayers();
-        const { start, end, car } = latest.current;
+        const { start, end, car, pendingSpawn } = latest.current;
         if (graph) for (const [id, label, colour] of [[start, "A", "#294f44"], [end, "B", "#b97400"]]) {
-          const position = id && graph.nodes.get(id);
+          const position = label === "A" && pendingSpawn ? pendingSpawn : id && graph.nodes.get(id);
           if (!position) continue;
           L.marker(latLng(position), { keyboard: false, interactive: false, icon: L.divIcon({
             className: "route-map-pin", html: `<span style="background:${colour}">${label}</span>`, iconSize: [28, 28], iconAnchor: [14, 14]
@@ -101,7 +102,7 @@ export default function WorldMap({ origin, bounds, graph, water = NO_WATER, area
       updateMarkers.current = () => {}; fit.current = () => {};
     };
   }, [origin, bounds, graph, water, areas, roads]);
-  useEffect(() => { updateMarkers.current(); }, [props.start, props.end, props.car]);
+  useEffect(() => { updateMarkers.current(); }, [props.start, props.end, props.car, props.pendingSpawn]);
 
   return <div className="map-view">
     <div ref={host} className="interactive-map" tabIndex={0} role="application"

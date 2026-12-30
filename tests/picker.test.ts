@@ -4,6 +4,7 @@ import { createCar } from "../src/lib/driving";
 import { loadCity, resolveChallenge } from "../src/lib/server/challenges";
 import { MAX_MAP_ZOOM, fullView, moveView } from "../src/game/minimap";
 import { grid } from "./fixtures";
+import { prepareSpawn } from "../src/lib/spawn";
 
 describe("zooming the full map", () => {
   const graph = buildGraph(grid()), full = fullView(graph);
@@ -30,6 +31,34 @@ describe("zooming the full map", () => {
 });
 
 describe("routes picked on the map", () => {
+  it("anchors a village spawn to the clicked street without requiring alternate-route junctions", () => {
+    const data = grid();
+    data.nodes = { "901": [0, 0], "902": [150, 0], "903": [300, 0], "904": [450, 0] };
+    data.roads = [{ id: "village", nodes: Object.keys(data.nodes), tags: { highway: "residential" } }];
+    expect(() => prepareSpawn(data, [145, 5])).not.toThrow();
+    const { graph, challenge } = prepareSpawn(data, [145, 5]);
+    expect(challenge.start).toBe("902");
+    expect(challenge.custom).toBe(true);
+    expect(challenge.minimumDistance).toBeGreaterThanOrEqual(100);
+    expect(Number.isFinite(shortestPath(graph, challenge.start, challenge.end).distance)).toBe(true);
+  });
+  it("chooses the clicked village rather than a larger disconnected town and can rebuild its challenge", () => {
+    const data = grid();
+    Object.assign(data.nodes, { "901": [2000, 2000], "902": [2150, 2000], "903": [2300, 2000] });
+    data.roads.push({ id: "village", nodes: ["901", "902", "903"], tags: { highway: "residential" } });
+    expect(buildGraph(data).component.has("901")).toBe(false);
+    const { challenge, graph } = prepareSpawn(data, [2010, 2010]);
+    expect(challenge.start).toBe("901");
+    expect([...graph.component].sort()).toEqual(["901", "902", "903"]);
+    expect(customChallenge(data, buildGraph(data, undefined, challenge.start), challenge.start, challenge.end)).toEqual(challenge);
+  });
+  it("rejects unavailable or too-small village streets rather than silently spawning in another town", () => {
+    expect(() => prepareSpawn(grid(), [10000, 10000])).toThrow("within 1 km");
+    const data = grid();
+    data.nodes = { "901": [0, 0], "902": [20, 0], "903": [40, 0] };
+    data.roads = [{ id: "short", nodes: Object.keys(data.nodes), tags: { highway: "residential" } }];
+    expect(() => prepareSpawn(data, [0, 0])).toThrow("Not enough connected");
+  });
   it("snaps to the nearest road node within reach", () => {
     const graph = buildGraph(grid());
     expect(nearestNode(graph, [210, 30], 150)).toBe("1-0");

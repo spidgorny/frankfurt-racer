@@ -1,6 +1,6 @@
 import { Point, Snapshot } from "./model";
 import type { Lod2 } from "./lod2";
-import { OsmTile, tileBounds, validTile } from "./tiles";
+import { OsmTile, tileAt, tileBounds, validTile } from "./tiles";
 import { WaterPolygon } from "./water";
 
 /** One stored square of the map. Coordinates are [longitude, latitude]. */
@@ -26,6 +26,15 @@ export type Area = { snapshot: Snapshot; details: AreaDetails };
 /** An area is the block of tiles around one tile corner. */
 const HALF = 2;
 export const areaId = (x: number, y: number) => `at-${x}-${y}`;
+/** Centre the loaded tile block on the corner nearest the selected place. */
+export function areaAt(lon: number, lat: number): [number, number] {
+  if (!Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lon) > 180 || Math.abs(lat) > 85)
+    throw new Error("This place is outside the supported map coverage.");
+  const [x, y] = tileAt(lon, lat), [west, south, east, north] = tileBounds(x, y);
+  const corner: [number, number] = [x + (lon - west > east - lon ? 1 : 0), y + (north - lat > lat - south ? 1 : 0)];
+  if (!parseAreaId(areaId(...corner))) throw new Error("This place is outside the supported map coverage.");
+  return corner;
+}
 export function parseAreaId(id: string): [number, number] | null {
   const match = id.match(/^at-(\d{1,6})-(\d{1,6})$/);
   if (!match) return null;
