@@ -8,6 +8,8 @@ import { prepareBuildings } from "@/lib/buildings";
 import { placeTrams, tramObstacles } from "@/lib/trams";
 import { Car, Controls, SURFACES, createCar, recoverCar, stepCar, targetNode } from "@/lib/driving";
 import { fetchLod2 } from "@/lib/lod2";
+import { areaId, parseAreaId } from "@/lib/areas";
+import { tileAt, tileBounds } from "@/lib/tiles";
 import { CityDetails, NO_DETAILS, createScene } from "@/game/scene";
 import { drawMinimap, drawRegionMap } from "@/game/minimap";
 import { loadRegion } from "@/game/loadRegion";
@@ -80,6 +82,8 @@ export default function Racer() {
   const [picked, setPicked] = useState<{ start: string; end: string } | null>(null);
   const [mapOpen, setMapOpen] = useState(false), mapOpenRef = useRef(false);
   const confirmMap = useRef(() => {}), autoStart = useRef(false);
+  // The area drawn at random for a plain visit; it stays out of the address so a reload draws again.
+  const randomArea = useRef<string | null>(null);
   useEffect(() => { mapOpenRef.current = mapOpen; if (mapOpen) controls.current = emptyControls(); }, [mapOpen]);
 
   useEffect(() => {
@@ -87,7 +91,7 @@ export default function Racer() {
     const chosenCity = params.get("city") || "frankfurt", rawSeed = params.get("seed");
     const chosenSeed = rawSeed === null ? randomSeed() : Number(rawSeed);
     const remoteCity = /^city-[a-f0-9]{12}$/.test(chosenCity) && params.get("snapshot")?.startsWith(`${chosenCity}-v1-`);
-    if ((!CITIES.some(c => c.id === chosenCity) && !remoteCity) || !Number.isInteger(chosenSeed) || chosenSeed < 0 || chosenSeed > 4294967295 ||
+    if ((!CITIES.some(c => c.id === chosenCity) && !parseAreaId(chosenCity) && !remoteCity) || !Number.isInteger(chosenSeed) || chosenSeed < 0 || chosenSeed > 4294967295 ||
       (params.has("rules") && params.get("rules") !== RULES)) {
       setError("This challenge URL has an unsupported city, seed, or rules version. Open / to start a new challenge.");
       setLoading(false); return;
@@ -97,7 +101,18 @@ export default function Racer() {
     if (chosenMode === "tour" || chosenMode === "chargers") setMode(chosenMode);
     const from = params.get("from"), to = params.get("to");
     if (from && to && /^\d{1,20}$/.test(from) && /^\d{1,20}$/.test(to)) setPicked({ start: from, end: to });
-    setCity(chosenCity); setSeed(chosenSeed); setInitialized(true);
+    setSeed(chosenSeed);
+    let cancelled = false;
+    // A plain visit starts somewhere new in Greater Frankfurt; links keep their place.
+    if (["city", "seed", "from"].some(key => params.has(key))) { setCity(chosenCity); setInitialized(true); }
+    else fetch("/data/areas.json", { signal: AbortSignal.timeout(8000) })
+      .then(response => response.json() as Promise<[number, number, string][]>)
+      .then(areas => {
+        const [x, y] = areas[randomSeed() % areas.length];
+        randomArea.current = areaId(x, y);
+        if (!cancelled) { setCity(randomArea.current); setInitialized(true); }
+      })
+      .catch(() => { if (!cancelled) setInitialized(true); });
     request<{ cityImports: boolean }>("/api/cities").then(status => setCanImport(status.cityImports))
       .catch(() => setSearchMessage("City import service unavailable. Bundled cities still work."));
     try { setNickname(localStorage.getItem("racer-nickname") || ""); }
@@ -114,6 +129,7 @@ export default function Racer() {
     const message = (event: MessageEvent) => { if (event.data?.type === "OFFLINE_READY") setOfflineReady(true); };
     navigator.serviceWorker?.addEventListener("message", message);
     return () => {
+      cancelled = true;
       window.removeEventListener("online", connection); window.removeEventListener("offline", connection);
       navigator.serviceWorker?.removeEventListener("message", message);
     };
@@ -124,19 +140,24 @@ export default function Racer() {
     if (!initialized) return;
     const controller = new AbortController();
     setLoading(true); setError(""); setWorld(null); setPhase("ready"); controls.current = emptyControls();
-    const url = city.startsWith("city-") ? `/api/snapshots/${expectedVersion.current}` : `/data/${city}.json`;
+    const area = parseAreaId(city);
+    const url = area ? `/api/areas/${area.join("/")}`
+      : city.startsWith("city-") ? `/api/snapshots/${expectedVersion.current}` : `/data/${city}.json`;
     const cached = loaded.current;
     const prepared = cached && cached.data.city === city && cached.data.version === expectedVersion.current
       ? Promise.resolve(cached)
       : fetch(url, { signal: controller.signal }).then(async response => {
-        if (!response.ok) throw new Error("This city snapshot is unavailable. Reconnect or select Frankfurt.");
-        const data = snapshotSchema.parse(await response.json());
+        if (!response.ok) throw new Error(area ? "This map area could not be loaded. Try again shortly or pick another city."
+          : "This city snapshot is unavailable. Reconnect or select Frankfurt.");
+        const body = await response.json();
+        const data = snapshotSchema.parse(area ? body.snapshot : body);
         if (data.city !== city) throw new Error("The returned snapshot does not match the requested city.");
         if (expectedVersion.current && expectedVersion.current !== data.version)
           throw new Error("This shared challenge uses an unavailable snapshot. Its score cannot be compared. Open / to use the current snapshot.");
         const buildings = prepareBuildings(data);
         // Map details are decoration for bundled cities; play on without them if unavailable.
-        const details: CityDetails = city.startsWith("city-") ? NO_DETAILS : await Promise.all([
+        const details: CityDetails = area ? { ...NO_DETAILS, ...body.details }
+          : city.startsWith("city-") ? NO_DETAILS : await Promise.all([
           fetch(`/data/${city}-props.json`, { signal: controller.signal })
             .then(r => r.ok ? r.json() : null)
             .then(props => props?.version === data.version ? { ...NO_DETAILS, ...props } : NO_DETAILS)
@@ -167,10 +188,19 @@ export default function Racer() {
       setWorld({ data, graph, challenge, buildings, details }); setLoading(false);
       // Keep a shared link while its challenge is shown; otherwise a reload should draw a new route.
       if (!isAddressOf(location.search, city, challenge)) {
-        const params = new URLSearchParams(city === "frankfurt" ? {} : { city, ...(city.startsWith("city-") ? { snapshot: data.version } : {}) });
+        const plain = city === "frankfurt" || (city === randomArea.current && !picked && !mode);
+        const params = new URLSearchParams(plain ? {} : { city, ...(city.startsWith("city-") ? { snapshot: data.version } : {}) });
         history.replaceState(null, "", params.size ? `/?${params}` : "/");
       }
-    }).catch(e => { if (!controller.signal.aborted) { setError(e instanceof Error ? e.message : "The map could not be loaded."); setLoading(false); } });
+    }).catch(e => {
+      if (controller.signal.aborted) return;
+      // Offline or without the map service, the downloaded city still plays.
+      if (city === randomArea.current && !expectedVersion.current) {
+        randomArea.current = null; setNotice("New map areas are unavailable right now. Playing downtown Frankfurt."); setCity("frankfurt");
+        return;
+      }
+      setError(e instanceof Error ? e.message : "The map could not be loaded."); setLoading(false);
+    });
     return () => controller.abort();
   }, [city, seed, mode, picked, initialized]);
 
@@ -251,7 +281,7 @@ export default function Racer() {
       graph = tiles.graph;
       region.current = { graph, rects, region: { places: built?.region.places ?? [] } };
     };
-    if (CITIES.some(c => c.id === home)) void loadRegion(world.data, world.buildings.collides).then(built => {
+    if (CITIES.some(c => c.id === home) || parseAreaId(home)) void loadRegion(world.data, world.buildings.collides).then(built => {
       if (disposed) return;
       if (built) stream = view.connect(built, home, name => setNotice(`Welcome to ${name}.`));
       explore(built);
@@ -436,6 +466,11 @@ export default function Racer() {
     setLoading(true);
     expectedVersion.current = null; setPicked(null); setCity(id); setCityPicker(false); setQuery(""); setSearchMessage(""); setSearchResults([]);
   }
+  /** Drives the map area around the tile corner nearest to a place. */
+  function spawnAt(lat: number, lon: number) {
+    const [x, y] = tileAt(lon, lat), [west, south, east, north] = tileBounds(x, y);
+    chooseCity(areaId(x + (lon - west > east - lon ? 1 : 0), y + (north - lat > lat - south ? 1 : 0)));
+  }
   async function search(event: React.FormEvent) {
     event.preventDefault(); setSearchMessage("Searching Tachyon…"); setSearchResults([]);
     try {
@@ -443,7 +478,7 @@ export default function Racer() {
       setSearchResults(result.results);
       setSearchMessage(result.results.length
         ? canImport ? "Load a bounded OSM area through the approved Mapsource provider. Coverage may be incomplete."
-          : "Additional-city import is unavailable: approved Mapsource credentials and MongoDB are not configured."
+          : "Greater Frankfurt loads quickly. Elsewhere, the first visit downloads streets and buildings from OpenStreetMap and can take a few minutes."
         : "No cities found. Try a different name.");
     } catch (e) { setSearchMessage(e instanceof Error ? e.message : "Search failed. Bundled cities remain available."); }
   }
@@ -473,7 +508,11 @@ export default function Racer() {
     onKeyUp={() => { controls.current[control] = false; }} onBlur={() => { controls.current[control] = false; }}
   >{symbol}</button>;
   const currentCity = CITIES.find(c => c.id === city) ?? { id: city, name: world?.data.name || "Imported city" };
-  const downloadUrl = city.startsWith("city-") ? `/api/snapshots/${world?.data.version || expectedVersion.current}` : `/data/${city}.json`;
+  const area = parseAreaId(city);
+  // Areas nobody imported come straight from OpenStreetMap and have no surveyed roofs.
+  const live = !!area && world?.data.provenance.provider === "OpenStreetMap";
+  const downloadUrl = area ? `/api/areas/${area.join("/")}`
+    : city.startsWith("city-") ? `/api/snapshots/${world?.data.version || expectedVersion.current}` : `/data/${city}.json`;
   const originStreet = world ? world.graph.edges[world.graph.adj.get(world.challenge.start)![0].edge].name : "Loading streets…";
   const endStreet = world ? world.graph.edges.find(e => e.a === world.challenge.end || e.b === world.challenge.end)?.name : "";
 
@@ -491,8 +530,8 @@ export default function Racer() {
       <p className="small">Ready to drive · curated Geofabrik extracts</p>
       {CITIES.filter(c => !query || c.name.toLowerCase().includes(query.toLowerCase())).map(c => <button className="city-result" key={c.id} onClick={() => chooseCity(c.id)}>{c.name}<span>{c.detail} ↗</span></button>)}
       <p className="small" role="status">{searchMessage}</p>
-      {searchResults.map((r, i) => <button className="city-result" key={i} disabled={importing || (!r.city && !canImport)} onClick={() => r.city ? chooseCity(r.city) : void importCity(r)}>
-        {r.name}<span>{r.country} · {r.city ? "Bundled snapshot" : canImport ? "Import a pinned OSM area ↗" : "City-import provider not configured"}</span>
+      {searchResults.map((r, i) => <button className="city-result" key={i} disabled={importing} onClick={() => r.city ? chooseCity(r.city) : canImport ? void importCity(r) : spawnAt(r.lat, r.lon)}>
+        {r.name}<span>{r.country} · {r.city ? "Bundled snapshot" : canImport ? "Import a pinned OSM area ↗" : "Drive here ↗"}</span>
       </button>)}
     </section>}
     <aside className={`sidebar ${showBoard ? "show-board" : ""}`}>
@@ -542,7 +581,7 @@ export default function Racer() {
         </div>
         <div className="touch-controls" aria-label="Touch driving controls"><div>{touch("left", "Steer left", "←")}{touch("right", "Steer right", "→")}</div><div>{touch("handbrake", "Handbrake / drift", "DRIFT")}{touch("brake", "Brake or reverse", "↓")}{touch("throttle", "Accelerate", "↑")}</div></div>
       </>}
-      <footer className="map-footer"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a><a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noreferrer">ODbL</a><a href={downloadUrl} download>{city.startsWith("city-") ? "Mapsource" : "Geofabrik"} snapshot ↗</a>{!city.startsWith("city-") && <a href="https://www.govdata.de/dl-de/by-2-0" target="_blank" rel="noreferrer">Roofs: © HVBG LoD2, dl-de/by-2-0</a>}<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noreferrer">{elevation === false ? "Elevation unavailable, flat map" : elevation ? "Elevation: Mapzen Terrain Tiles" : "Loading elevation…"}</a></footer>
+      <footer className="map-footer"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a><a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noreferrer">ODbL</a><a href={downloadUrl} download>{city.startsWith("city-") ? "Mapsource" : live ? "OpenStreetMap" : "Geofabrik"} snapshot ↗</a>{!city.startsWith("city-") && !live && <a href="https://www.govdata.de/dl-de/by-2-0" target="_blank" rel="noreferrer">Roofs: © HVBG LoD2, dl-de/by-2-0</a>}<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noreferrer">{elevation === false ? "Elevation unavailable, flat map" : elevation ? "Elevation: Mapzen Terrain Tiles" : "Loading elevation…"}</a></footer>
     </section>
     <footer className="bottom-bar"><div className="keyboard-help"><kbd>ENTER</kbd><span>start</span><span className="help-divider" /><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>drive · S brakes, then reverses</span><span className="help-divider" /><kbd>SPACE</kbd><span>handbrake</span><span className="help-divider" /><kbd>R</kbd><span>recover</span></div>
       <button className="mobile-board text-button" onClick={() => setShowBoard(v => !v)}>{showBoard ? "Back to race" : "Challenge & times"}</button>

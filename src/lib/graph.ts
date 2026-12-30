@@ -193,6 +193,32 @@ function largestArea(adj: Graph["adj"], edges: Edge[]) {
   return largest;
 }
 
+// A binary heap: areas have tens of thousands of junctions.
+function pushQueued<T>(heap: [number, T][], item: [number, T]) {
+  let i = heap.push(item) - 1;
+  while (i > 0) {
+    const parent = (i - 1) >> 1;
+    if (heap[parent][0] <= item[0]) break;
+    heap[i] = heap[parent]; i = parent;
+  }
+  heap[i] = item;
+}
+function popNearest<T>(heap: [number, T][]) {
+  const top = heap[0], last = heap.pop()!;
+  if (heap.length) {
+    let i = 0;
+    for (;;) {
+      let child = i * 2 + 1;
+      if (child >= heap.length) break;
+      if (child + 1 < heap.length && heap[child + 1][0] < heap[child][0]) child++;
+      if (heap[child][0] >= last[0]) break;
+      heap[i] = heap[child]; i = child;
+    }
+    heap[i] = last;
+  }
+  return top;
+}
+
 export function shortestPath(graph: Graph, start: string, end: string, omit = -1) {
   // At restricted junctions the arriving way is part of the search state.
   type State = { key: string; id: string; way: string };
@@ -201,8 +227,7 @@ export function shortestPath(graph: Graph, start: string, end: string, omit = -1
   const queue: [number, State][] = [[0, first]];
   let goal: State | undefined;
   while (queue.length) {
-    queue.sort((a, b) => b[0] - a[0]);
-    const [cost, state] = queue.pop()!;
+    const [cost, state] = popNearest(queue);
     if (cost !== costs.get(state.key)) continue;
     if (state.id === end) { goal = state; break; }
     for (const link of graph.adj.get(state.id) ?? []) {
@@ -213,7 +238,7 @@ export function shortestPath(graph: Graph, start: string, end: string, omit = -1
       const next = { key: restricted ? `${link.to}|${way}` : link.to, id: link.to, way: restricted ? way : "" };
       const value = cost + link.cost;
       if (value < (costs.get(next.key) ?? Infinity)) {
-        costs.set(next.key, value); previous.set(next.key, { from: state, edge: link.edge }); queue.push([value, next]);
+        costs.set(next.key, value); previous.set(next.key, { from: state, edge: link.edge }); pushQueued(queue, [value, next]);
       }
     }
   }

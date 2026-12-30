@@ -38,6 +38,8 @@ def solid_barrier(tags):
 
 
 class Extract(osmium.SimpleHandler):
+    road_types = ROAD_TYPES
+
     def __init__(self, bbox, origin):
         super().__init__()
         self.bbox, self.origin = bbox, origin
@@ -80,7 +82,7 @@ class Extract(osmium.SimpleHandler):
         tags = dict(way.tags)
         if solid_barrier(tags):
             self.barrier_line(way)
-        if tags.get("highway") not in ROAD_TYPES:
+        if tags.get("highway") not in self.road_types:
             return
         # Use the most specific access override, and exclude conditional access:
         # time-dependent restrictions are outside this fixed arcade ruleset.

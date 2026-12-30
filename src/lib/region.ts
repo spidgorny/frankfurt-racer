@@ -1,3 +1,4 @@
+import { parseAreaId } from "./areas";
 import { Graph, buildGraph, distance } from "./graph";
 import { Point, Snapshot } from "./model";
 import { WaterPolygon, waterTest } from "./water";
@@ -57,7 +58,16 @@ export function cityRects(cities: Highways["cities"], origin: Point): Rect[] {
 
 /** The home city plus the arterial network around it, or null when the city lies outside the region. */
 export function buildWorld(home: Snapshot, raw: Highways, collides: (p: Point, y: number) => boolean): World | null {
-  const rects = cityRects(raw.cities, home.origin), own = rects.find(r => r.id === home.city);
+  const bbox: Snapshot["bbox"] = [8.2, 49.85, 8.97, 50.25];
+  let rects = cityRects(raw.cities, home.origin);
+  if (parseAreaId(home.city)) {
+    const [west, south, east, north] = home.bbox;
+    if (east < bbox[0] || west > bbox[2] || north < bbox[1] || south > bbox[3]) return null;
+    const [area] = cityRects({ [home.city]: home.bbox }, home.origin);
+    // Towns overlapping the area are part of it, or stream in tile by tile.
+    rects = [area, ...rects.filter(r => r.minX >= area.maxX || r.maxX <= area.minX || r.minZ >= area.maxZ || r.maxZ <= area.minZ)];
+  }
+  const own = rects.find(r => r.id === home.city);
   if (!own) return null;
   const region = reframeHighways(raw, home.origin);
   const homeWays = new Set(home.roads.map(road => road.id));
@@ -77,7 +87,6 @@ export function buildWorld(home: Snapshot, raw: Highways, collides: (p: Point, y
     }
     flush();
   }
-  const bbox: Snapshot["bbox"] = [8.2, 49.85, 8.97, 50.25];
   const graph = buildGraph({
     ...home, bbox, roads, nodes: { ...region.nodes, ...home.nodes },
     water: [...home.water ?? [], ...region.water]

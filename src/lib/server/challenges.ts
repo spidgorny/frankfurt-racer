@@ -5,6 +5,8 @@ import { CITIES, Mode, RULES, Snapshot, snapshotSchema } from "../model";
 import { HttpError } from "./http";
 import { prepareBuildings } from "../buildings";
 import { storedSnapshot } from "./snapshots";
+import { loadArea } from "./mapTiles";
+import { parseAreaId } from "../areas";
 const cache = new Map<string, { modified: number; loaded: ReturnType<typeof load> }>();
 const dataFile = (city: string) => path.join(process.cwd(), "public", "data", `${city}.json`);
 async function load(city: string) {
@@ -21,6 +23,14 @@ export async function loadCity(city: string) {
     cache.set(city, entry = { modified, loaded: load(city).catch(e => { cache.delete(city); throw e; }) });
   }
   return entry.loaded;
+}
+// Building a graph takes a moment, so one is kept per assembled area.
+const graphs = new WeakMap<Snapshot, Graph>();
+async function loadAreaGraph([x, y]: [number, number]) {
+  const { snapshot } = await loadArea(x, y);
+  let graph = graphs.get(snapshot);
+  if (!graph) graphs.set(snapshot, graph = buildGraph(snapshot, prepareBuildings(snapshot).collides));
+  return { snapshot, graph };
 }
 function challengeFor(snapshot: Snapshot, graph: Graph, match: RegExpMatchArray) {
   const [, , seed, , mode, start, end] = match;
@@ -43,7 +53,8 @@ export async function resolveChallenge(id: string) {
     const snapshot = await storedSnapshot(match[1]), buildings = prepareBuildings(snapshot);
     return challengeFor(snapshot, buildGraph(snapshot, buildings.collides), match);
   }
-  const { snapshot, graph } = await loadCity(city);
+  const area = parseAreaId(city);
+  const { snapshot, graph } = area ? await loadAreaGraph(area) : await loadCity(city);
   if (snapshot.version !== match[1]) throw new HttpError(409, "Snapshot or rules version is no longer available.");
   return challengeFor(snapshot, graph, match);
 }

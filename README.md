@@ -222,6 +222,32 @@ the car, through `/api/osm/{x}/{y}`.
   restricted to residents or destinations are omitted, as in the bundled maps.
 - Live tiles need a running server and are not available offline.
 
+## Streamed map areas
+
+A visit without a link starts in a random neighbourhood of greater Frankfurt. The
+browser asks `/api/areas/{x}/{y}` for a block of 4×4 zoom-15 tiles (about 3 km)
+and cannot tell where the server got them: the MongoDB `tiles` collection, the
+importer's files in `.local/tiles/`, or, for places nobody imported, the live
+OSM cache and Overpass described above. Import and load the tiles with:
+
+```sh
+.venv/bin/python scripts/import_tiles.py .local/pbf/hessen.osm.pbf \
+  --source-url https://download.geofabrik.de/europe/germany/hessen/hessen-latest.osm.pbf   # about 13 minutes
+npm run tiles:load                                                    # .local/tiles → MongoDB
+```
+
+- The current import covers Frankfurt and its surroundings (longitude 8.47–8.80,
+  latitude 50.01–50.23). Run `--help` for the input options.
+- Imported areas load in a second or two. The first visit anywhere else fetches 16
+  tiles one at a time and can take minutes or need a retry.
+- Live areas have streets and buildings only: no water, parks, sights, trams,
+  surveyed roofs, turn restrictions or place name.
+- Surveyed LoD2 roofs exist only for buildings in the bundled towns.
+- An area's version hashes its tile contents, so the server verifies an online run
+  against the same map. A reload of changed data starts a new leaderboard.
+- Offline, the last six areas visited are cached; only the bundled Frankfurt map
+  is guaranteed.
+
 ## Terrain elevation
 
 Ground height is streamed for anywhere in the world from

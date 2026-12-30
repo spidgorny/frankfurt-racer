@@ -56,7 +56,8 @@ export function createStructures(scene: THREE.Scene, graph: Graph, roads: Edge[]
     mesh.rotation.x = -Math.PI / 2; mesh.position.y = WATER_LEVEL; scene.add(mesh);
     for (const ring of [outer, ...holes]) for (let i = 1; i < ring.length; i++) {
       const a = ring[i - 1], b = ring[i];
-      if (boundary(a, b)) continue;
+      // Water cut at a map tile border leaves a perfectly straight edge inside the river.
+      if (boundary(a, b) || Math.abs(a[0] - b[0]) < .02 || Math.abs(a[1] - b[1]) < .02) continue;
       quay.add(a, b, -.04, -.04, -7, -7);
       stone.add(a, b, .22, .22, -.3, -.3);
     }

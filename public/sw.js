@@ -1,5 +1,6 @@
 /* Only self-hosted game assets are cached. API responses and scores never are. */
-const CACHE = "frankfurt-racer-shell-sim-v10";
+const CACHE = "frankfurt-racer-shell-sim-v11";
+const AREAS = "frankfurt-racer-areas", KEPT_AREAS = 6;
 const CORE = ["/", "/data/frankfurt.json", "/data/frankfurt-props.json", "/data/frankfurt-lod2.json", "/data/highways.json"];
 self.addEventListener("install", event => {
   event.waitUntil((async () => {
@@ -33,6 +34,23 @@ self.addEventListener("fetch", event => {
       const response = await fetch(event.request);
       if (response.ok) await cache.put(event.request, response.clone());
       return response;
+    })());
+    return;
+  }
+  // The last few map areas driven stay playable offline.
+  if (url.origin === self.location.origin && url.pathname.startsWith("/api/areas/") && event.request.method === "GET") {
+    event.respondWith((async () => {
+      const cache = await caches.open(AREAS);
+      try {
+        const response = await fetch(event.request);
+        if (!response.ok) return (await cache.match(event.request)) || response;
+        await cache.delete(event.request);
+        await cache.put(event.request, response.clone());
+        for (const old of (await cache.keys()).slice(0, -KEPT_AREAS)) await cache.delete(old);
+        return response;
+      } catch {
+        return (await cache.match(event.request)) || Response.error();
+      }
     })());
     return;
   }

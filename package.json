@@ -9,6 +9,7 @@
     "start": "next start --hostname 127.0.0.1",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
+    "tiles:load": "node --env-file-if-exists=.env.local scripts/load_tiles.mjs",
     "test:browser": "playwright test"
   },
   "dependencies": {

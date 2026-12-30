@@ -34,8 +34,19 @@ override with `OVERPASS_URL`). Requests are serialised, capped per day and cache
 for 30 days. Each road segment and building belongs to exactly one tile. Cached
 tiles are derivative databases under ODbL, attributed in the map footer and
 publicly readable from `/api/osm/{x}/{y}` with their OSM data timestamp.
-Live tiles are not pinned snapshots and never change a challenge: start, finish
-and route are generated from the bundled map only.
+Live tiles are not pinned snapshots. While driving out of a bundled city they never
+change its challenge.
+
+### Streamed areas
+
+`scripts/import_tiles.py` slices a checksummed Geofabrik PBF into the same zoom-15
+tiles, adding water, parks, parking, trams, cycleways, barriers, turn restrictions,
+street furniture, sights and roof data; `npm run tiles:load` stores them in
+MongoDB (`tiles`). `/api/areas/{x}/{y}` joins 16 tiles into a snapshot whose
+version includes a hash of every tile's content, and challenges in that area are
+generated from it. A tile missing from the import falls back to the live source,
+so such an area is only as stable as that cache. The same ODbL obligations apply;
+the data is publicly readable through the area endpoint.
 
 ### Optional runtime imports
 
