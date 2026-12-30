@@ -88,7 +88,7 @@ export function createFacades(scene: THREE.Object3D, signs: FacadeSign[]) {
     const chunk = chunks.get(key) ?? { x: (cx + .5) * CHUNK, z: (cz + .5) * CHUNK, signs: [], ids: [] };
     chunk.signs.push(sign); chunks.set(key, chunk);
   }
-  const ranges = new Map<string, Range[]>(), hidden = new Set<string>();
+  const ranges = new Map<string, Range[]>(), hidden = new Map<string, number>();
   const fill = ({ attribute, start }: Range, value: number) => {
     (attribute.array as Float32Array).fill(value, start, start + 4); attribute.needsUpdate = true;
   };
@@ -125,17 +125,17 @@ export function createFacades(scene: THREE.Object3D, signs: FacadeSign[]) {
     geometry.setAttribute("hidden", flags); geometry.setIndex(index);
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = 4;
-    const material = new THREE.MeshBasicMaterial({ map: texture, toneMapped: false });
+    const material = new THREE.MeshBasicMaterial({ map: texture, toneMapped: false, transparent: true, depthWrite: false });
     material.onBeforeCompile = shader => {
       shader.vertexShader = `attribute float hidden;\nvarying float vHidden;\n${shader.vertexShader}`
         .replace("#include <begin_vertex>", "#include <begin_vertex>\nvHidden = hidden;");
       shader.fragmentShader = `varying float vHidden;\n${shader.fragmentShader}`
-        .replace("#include <clipping_planes_fragment>", "#include <clipping_planes_fragment>\nif (vHidden > .5) discard;");
+        .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.a *= 1.0 - .86 * vHidden;");
     };
     list.forEach((sign, i) => {
       const range = { attribute: flags, start: i * 4 }, owned = ranges.get(sign.building) ?? [];
       owned.push(range); ranges.set(sign.building, owned);
-      if (hidden.has(sign.building)) fill(range, 1);
+      if (hidden.has(sign.building)) fill(range, hidden.get(sign.building)!);
     });
     return new THREE.Mesh(geometry, material);
   };
@@ -151,7 +151,7 @@ export function createFacades(scene: THREE.Object3D, signs: FacadeSign[]) {
   };
   return {
     setHidden(building: string, value: number) {
-      if (value) hidden.add(building); else hidden.delete(building);
+      if (value) hidden.set(building, value); else hidden.delete(building);
       ranges.get(building)?.forEach(range => fill(range, value));
     },
     update(x: number, z: number) {

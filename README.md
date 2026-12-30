@@ -142,7 +142,10 @@ at least 100 m apart. Picked routes are limited to the downloaded city snapshot
 this map is open. Zoom with the wheel, a pinch, the on-map buttons or **+**/**−**;
 drag or use the arrow keys to move around; **0** shows the whole city again.
 
-Buildings that hide the car turn see-through. Street names appear on fixed signs
+Buildings fade gradually as the camera approaches (12 m to 2 m), with a soft
+transition around the camera-to-car sight line so blocking walls remain see-through.
+Their facade details and mounted signs fade together and restore as you move away.
+Street names appear on fixed signs
 near mapped road junctions and on the minimap, which zooms in to frame car and
 destination as you approach. Signs are generated from road names, not mapped
 sign locations, and may be absent where no clear roadside placement is found.

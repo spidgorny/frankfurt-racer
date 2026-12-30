@@ -6,8 +6,9 @@ import { placeObject } from "../src/game/props";
 import { streetSigns } from "../src/game/labels";
 import { facadeSigns, roofedEdges } from "../src/game/city";
 import { grid } from "./fixtures";
-import { Vector3 } from "three";
+import { Mesh, MeshStandardMaterial, Scene, Vector3 } from "three";
 import { roadMatrix } from "../src/game/roadMeshes";
+import { createBuildings } from "../src/game/buildingLayer";
 
 describe("sloping road geometry", () => {
   const base = buildGraph(grid()).edges[0];
@@ -74,7 +75,64 @@ describe("city view aids", () => {
       { id: "low", tags: { height: "3" }, polygons: [{ outer: square(90, 30), holes: [] }] }
     ];
     const hidden = occluders(prepareBuildings(data).cells, { x: 100, y: 40, z: 120 }, { x: 100, y: 0, z: 10 }, 0);
-    expect([...hidden]).toEqual(["blocking"]);
+    expect([...hidden.keys()]).toEqual(["blocking"]);
+    expect(hidden.get("blocking")).toBe(1);
+  });
+  it("fades continuously with distance from the camera and restores opacity when it moves away", () => {
+    const data = grid();
+    data.buildings = [{ id: "wall", tags: { height: "30" }, polygons: [{
+      outer: [[90, 60], [110, 60], [110, 80], [90, 80]], holes: []
+    }] }];
+    const prepared = prepareBuildings(data), scene = new Scene(), layer = createBuildings(scene, prepared);
+    layer.build();
+    const car = { x: 150, y: 0, z: 70, heading: 0 };
+    const at = (x: number) => new Vector3(x, 10, 70);
+    expect(occluders(prepared.cells, at(130), car, 0).has("wall")).toBe(false);
+    const mid = occluders(prepared.cells, at(116), car, 0).get("wall")!;
+    const near = occluders(prepared.cells, at(114), car, 0).get("wall")!;
+    expect(mid).toBeGreaterThan(0); expect(near).toBeGreaterThan(mid); expect(near).toBeLessThan(1);
+    layer.reveal(at(116), car, () => {});
+    const ghost = scene.children.find(object => object instanceof Mesh) as Mesh;
+    const material = ghost.material as MeshStandardMaterial;
+    const middleOpacity = material.opacity;
+    expect(middleOpacity).toBeGreaterThan(.14); expect(middleOpacity).toBeLessThan(1);
+    expect(ghost.geometry.hasAttribute("facade")).toBe(true);
+    expect(ghost.geometry.hasAttribute("style")).toBe(true);
+    layer.reveal(at(112), car, () => {});
+    expect(material.opacity).toBeCloseTo(.14);
+    layer.reveal(at(116), car, () => {});
+    expect(material.opacity).toBeCloseTo(middleOpacity);
+    layer.reveal(at(130), car, () => {});
+    expect(ghost.visible).toBe(false);
+    const lod = scene.children.find(object => object.type === "LOD")!;
+    for (const mesh of lod.children.filter(object => object instanceof Mesh))
+      expect(Array.from((mesh as Mesh).geometry.getAttribute("hidden").array).every(value => value === 0)).toBe(true);
+    layer.dispose();
+  });
+  it("respects courtyard holes and distance above roofs when fading nearby buildings", () => {
+    const data = grid();
+    data.buildings = [{ id: "courtyard", tags: { height: "10" }, polygons: [{
+      outer: [[0, 0], [100, 0], [100, 100], [0, 100]],
+      holes: [[[20, 20], [80, 20], [80, 80], [20, 80]]]
+    }] }];
+    const { cells } = prepareBuildings(data);
+    const camera = { x: 50, y: 5, z: 50 };
+    expect(occluders(cells, camera, camera, 0).size).toBe(0);
+    expect(occluders(cells, { ...camera, x: 25 }, { ...camera, x: 25 }, 0).get("courtyard")).toBeGreaterThan(0);
+    expect(occluders(cells, { x: 10, y: 30, z: 10 }, { x: 10, y: 30, z: 10 }, 0).size).toBe(0);
+  });
+  it("softens the edge of the sight line instead of snapping when it touches a wall", () => {
+    const data = grid();
+    data.buildings = [{ id: "wall", tags: { height: "30" }, polygons: [{
+      outer: [[90, 60], [110, 60], [110, 80], [90, 80]], holes: []
+    }] }];
+    const { cells } = prepareBuildings(data);
+    const amount = (x: number) => occluders(cells, { x, y: 20, z: 120 }, { x, y: 0, z: 10 }, 0).get("wall") ?? 0;
+    expect(amount(115)).toBe(0);
+    expect(amount(114)).toBeGreaterThan(0);
+    expect(amount(113)).toBeGreaterThan(amount(114));
+    expect(amount(113)).toBeLessThan(1);
+    expect(amount(110)).toBe(1);
   });
   it("zooms the minimap in as the car closes on the destination, keeping both framed", () => {
     const bounds = { minX: -1000, minZ: -1000, maxX: 1000, maxZ: 1000 };

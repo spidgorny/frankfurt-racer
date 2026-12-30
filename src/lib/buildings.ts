@@ -31,6 +31,28 @@ function nearRing(p: Point, ring: Point[], radius: number) {
     return distance(p, [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]) < radius;
   });
 }
+function ringDistance(p: Point, ring: Point[]) {
+  let closest = Infinity;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length], dx = b[0] - a[0], dz = b[1] - a[1];
+    const length2 = dx * dx + dz * dz;
+    const t = length2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / length2)) : 0;
+    closest = Math.min(closest, Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dz * t));
+  }
+  return closest;
+}
+function buildingDistance(p: Position, building: Building) {
+  const point: Point = [p.x, p.z];
+  let horizontal = Infinity;
+  for (const polygon of building.polygons) {
+    if (!inside(point, polygon.outer)) horizontal = Math.min(horizontal, ringDistance(point, polygon.outer));
+    else {
+      const hole = polygon.holes.find(ring => inside(point, ring));
+      horizontal = Math.min(horizontal, hole ? ringDistance(point, hole) : 0);
+    }
+  }
+  return Math.hypot(horizontal, Math.max(building.minHeight - p.y, p.y - building.height, 0));
+}
 export function hitsBuilding(p: Point, y: number, building: Building, radius = 1.1) {
   if (y + 1.2 < building.minHeight || y > building.height) return false;
   return building.polygons.some(poly => {
@@ -39,17 +61,29 @@ export function hitsBuilding(p: Point, y: number, building: Building, radius = 1
   });
 }
 type Position = { x: number; y: number; z: number };
-// Buildings crossing a sight line from the camera to the middle or either side of the car.
+// Fade near the camera and around the sight line, before a wall actually blocks the car.
 export function occluders(cells: Map<string, Building[]>, camera: Position, car: Position, heading: number) {
-  const hidden = new Set<string>();
+  const hidden = new Map<string, number>();
+  const sample = (p: Position, near: number, far: number) => {
+    const seen = new Set<string>();
+    for (let x = Math.floor((p.x - far) / 64); x <= Math.floor((p.x + far) / 64); x++)
+      for (let z = Math.floor((p.z - far) / 64); z <= Math.floor((p.z + far) / 64); z++)
+        for (const building of cells.get(`${x},${z}`) ?? []) {
+          if (seen.has(building.id) || hidden.get(building.id) === 1) continue;
+          seen.add(building.id);
+          const t = Math.max(0, Math.min(1, (buildingDistance(p, building) - near) / (far - near)));
+          const amount = 1 - t * t * (3 - 2 * t);
+          if (amount > (hidden.get(building.id) ?? 0)) hidden.set(building.id, amount);
+        }
+  };
+  sample(camera, 2, 12);
   const sideX = Math.cos(heading) * 1.6, sideZ = -Math.sin(heading) * 1.6;
   for (const side of [-1, 0, 1]) {
     const dx = car.x + sideX * side - camera.x, dy = car.y + 1 - camera.y, dz = car.z + sideZ * side - camera.z;
     const steps = Math.ceil(Math.hypot(dx, dy, dz));
     for (let i = 0; i < steps; i++) {
       const t = i / steps, x = camera.x + dx * t, y = camera.y + dy * t, z = camera.z + dz * t;
-      for (const b of cells.get(cellKey(x, z)) ?? [])
-        if (!hidden.has(b.id) && y >= b.minHeight && hitsBuilding([x, z], y, b, .5)) hidden.add(b.id);
+      sample({ x, y, z }, .5, 4);
     }
   }
   return hidden;

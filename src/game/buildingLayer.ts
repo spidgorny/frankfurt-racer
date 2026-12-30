@@ -28,7 +28,7 @@ function colored(geometry: THREE.BufferGeometry, color: THREE.Color) {
 export function createBuildings(scene: THREE.Object3D, { buildings, cells }: { buildings: Shaped[]; cells: Map<string, Shaped[]> }) {
   const chunks = new Map<string, Chunk>(), parts = new Map<string, Part[]>();
   const buildingMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, flatShading: true });
-  // Buildings in the way are cut out of the merged chunks and redrawn as faint ghosts.
+  // Only fading buildings leave the opaque batches, retaining their facade detail.
   buildingMaterial.onBeforeCompile = shader => {
     shader.vertexShader = `attribute float hidden;\nvarying float vHidden;\n${shader.vertexShader}`
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvHidden = hidden;");
@@ -36,8 +36,8 @@ export function createBuildings(scene: THREE.Object3D, { buildings, cells }: { b
       .replace("#include <clipping_planes_fragment>", "#include <clipping_planes_fragment>\nif (vHidden > .5) discard;");
     paintFacades(shader);
   };
-  const ghostMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .94, flatShading: true,
-    transparent: true, opacity: .14, depthWrite: false });
+  const ghostMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .9, flatShading: true,
+    transparent: true, depthWrite: false });
   const ranges = new Map<Chunk, [number, number][][]>();
 
   function* generate() {
@@ -91,30 +91,36 @@ export function createBuildings(scene: THREE.Object3D, { buildings, cells }: { b
     }
   }
   const work = generate();
-  const ghosts = new Map<string, THREE.Mesh[]>();
-  let hidden = new Set<string>();
+  const ghosts = new Map<string, { meshes: THREE.Mesh[]; material: THREE.MeshStandardMaterial }>();
+  let hidden = new Map<string, number>();
   const setHidden = (id: string, value: number) => {
     let ghost = ghosts.get(id);
-    for (const { chunk, index } of parts.get(id) ?? []) chunk.meshes.forEach((mesh, level) => {
+    const active = value > 0;
+    if (!!hidden.get(id) !== active) for (const { chunk, index } of parts.get(id) ?? []) chunk.meshes.forEach((mesh, level) => {
       const [start, count] = ranges.get(chunk)![level][index];
       const flags = mesh.geometry.getAttribute("hidden") as THREE.BufferAttribute;
-      (flags.array as Float32Array).fill(value, start, start + count); flags.needsUpdate = true;
+      (flags.array as Float32Array).fill(active ? 1 : 0, start, start + count); flags.needsUpdate = true;
     });
     if (!ghost && value) {
-      ghost = (parts.get(id) ?? []).map(({ chunk, index }) => {
+      const material = ghostMaterial.clone(); material.onBeforeCompile = paintFacades;
+      const meshes = (parts.get(id) ?? []).map(({ chunk, index }) => {
         const [start, count] = ranges.get(chunk)![0][index], source = chunk.meshes[0].geometry;
         const geometry = new THREE.BufferGeometry();
-        for (const name of ["position", "normal", "color"]) {
+        for (const name of ["position", "normal", "color", "facade", "style"]) {
           const attribute = source.getAttribute(name);
           geometry.setAttribute(name, new THREE.BufferAttribute(
-            (attribute.array as Float32Array).slice(start * 3, (start + count) * 3), 3));
+            (attribute.array as Float32Array).slice(start * attribute.itemSize, (start + count) * attribute.itemSize), attribute.itemSize));
         }
-        const mesh = new THREE.Mesh(geometry, ghostMaterial); mesh.position.copy(chunk.center); scene.add(mesh);
+        const mesh = new THREE.Mesh(geometry, material); mesh.position.copy(chunk.center); scene.add(mesh);
         return mesh;
       });
+      ghost = { meshes, material };
       ghosts.set(id, ghost);
     }
-    ghost?.forEach(mesh => { mesh.visible = !!value; });
+    if (ghost) {
+      ghost.material.opacity = 1 - .86 * value;
+      ghost.meshes.forEach(mesh => { mesh.visible = active; });
+    }
   };
   return {
     build(budgetMs = Infinity) {
@@ -122,13 +128,19 @@ export function createBuildings(scene: THREE.Object3D, { buildings, cells }: { b
       do if (work.next().done) return true; while (performance.now() < until);
       return false;
     },
-    // Ghost whatever stands between the camera and the car, reporting each change.
+    // Report continuous fade amounts so wall-mounted signs follow their building.
     reveal(camera: THREE.Vector3, car: { x: number; y: number; z: number; heading: number }, onChange: (id: string, value: number) => void) {
       const next = occluders(cells, camera, car, car.heading);
-      for (const id of hidden) if (!next.has(id)) { setHidden(id, 0); onChange(id, 0); }
-      for (const id of next) if (!hidden.has(id)) { setHidden(id, 1); onChange(id, 1); }
+      for (const id of hidden.keys()) if (!next.has(id)) { setHidden(id, 0); onChange(id, 0); }
+      for (const [id, value] of next) if (value !== hidden.get(id)) { setHidden(id, value); onChange(id, value); }
       hidden = next;
     },
-    dispose() { buildingMaterial.dispose(); ghostMaterial.dispose(); }
+    dispose() {
+      buildingMaterial.dispose(); ghostMaterial.dispose();
+      for (const ghost of ghosts.values()) {
+        ghost.material.dispose();
+        ghost.meshes.forEach(mesh => { scene.remove(mesh); mesh.geometry.dispose(); });
+      }
+    }
   };
 }
