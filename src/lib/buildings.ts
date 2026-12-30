@@ -105,6 +105,26 @@ export function barrierPosts(data: Snapshot) {
   });
   return mapped.flatMap(p => across.get(key(p)) ?? [p]);
 }
+// Bridge piers are often mapped as plain buildings (Alte Brücke in Frankfurt). Without a mapped
+// height they would get the default one and wall off the deck that runs across them.
+function bridgePiers(data: Snapshot, candidates: Building[]) {
+  const samples: Point[] = [];
+  for (const road of data.roads) {
+    if (!road.tags.bridge || road.tags.bridge === "no") continue;
+    for (let i = 1; i < road.nodes.length; i++) {
+      const a = data.nodes[road.nodes[i - 1]], b = data.nodes[road.nodes[i]];
+      if (!a || !b) continue;
+      const steps = Math.max(1, Math.ceil(distance(a, b) / 2));
+      for (let n = 0; n <= steps; n++) samples.push([a[0] + (b[0] - a[0]) * n / steps, a[1] + (b[1] - a[1]) * n / steps]);
+    }
+  }
+  return new Set(samples.length ? candidates.filter(building => building.polygons.some(poly => {
+    const xs = poly.outer.map(p => p[0]), zs = poly.outer.map(p => p[1]);
+    const minX = Math.min(...xs), maxX = Math.max(...xs), minZ = Math.min(...zs), maxZ = Math.max(...zs);
+    return samples.some(p => p[0] >= minX && p[0] <= maxX && p[1] >= minZ && p[1] <= maxZ &&
+      inside(p, poly.outer) && !poly.holes.some(hole => inside(p, hole)));
+  })) : []);
+}
 export function prepareBuildings(data: Snapshot) {
   const posts = barrierPosts(data), postCells = new Map<string, Point[]>();
   for (const post of posts) for (let x = Math.floor((post[0] - 2) / 64); x <= Math.floor((post[0] + 2) / 64); x++)
@@ -121,8 +141,9 @@ export function prepareBuildings(data: Snapshot) {
   const isPart = (b: Building) => !!b.tags["building:part"] && b.tags["building:part"] !== "no";
   const sized = (b: Building) => ["height", "building:levels", "min_height", "building:min_level"].some(k => b.tags[k]);
   const parts = all.filter(b => isPart(b) && sized(b));
-  const buildings = all.filter(b => parts.includes(b) || !(isPart(b) && !sized(b)) && !parts.some(part =>
-    part.polygons.some(p => b.polygons.some(outline => inside(p.outer[0], outline.outer)))));
+  const underDeck = bridgePiers(data, all.filter(b => !sized(b)));
+  const buildings = all.filter(b => parts.includes(b) || !underDeck.has(b) && !(isPart(b) && !sized(b)) &&
+    !parts.some(part => part.polygons.some(p => b.polygons.some(outline => inside(p.outer[0], outline.outer)))));
   const cells = new Map<string, Building[]>();
   for (const b of buildings) for (const poly of b.polygons) {
     const xs = poly.outer.map(p => p[0]), zs = poly.outer.map(p => p[1]);

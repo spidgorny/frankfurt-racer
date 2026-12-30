@@ -266,10 +266,10 @@ straight-line distance, not a prescribed route; the road distance is a reference
 not the minimum possible driving distance. The timer continues if a tab is hidden;
 physical motion does not fast-forward through obstacles after a long pause.
 
-The current rules are **sim-v12** (moving trams and traffic, surfaces, barriers,
+The current rules are **sim-v13** (moving trams and traffic, surfaces, barriers,
 traffic penalties, stop routes, the region around the bundled cities and the full
-connected street area). Older
-**arcade-v1**, **drift-v2** and **sim-v3** to **sim-v11** challenge URLs
+connected street area; bridge piers mapped as buildings no longer block their deck). Older
+**arcade-v1**, **drift-v2** and **sim-v3** to **sim-v12** challenge URLs
 and active online runs are rejected explicitly; their scores are not mixed with
 current leaderboards. Open a new challenge when upgrading.
 

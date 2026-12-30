@@ -115,6 +115,14 @@ describe("building height, parts and collisions", () => {
     data.buildings = data.buildings.slice(2);
     expect(buildGraph(data, prepareBuildings(data).collides).edges.every(e => e.enabled)).toBe(true);
   });
+  it("lets a road bridge run over its piers mapped as buildings", () => {
+    const data = grid();
+    data.buildings = [{ id: "pier", tags: { building: "service" },
+      polygons: [{ outer: [[20, -15], [26, -15], [26, 15], [20, 15], [20, -15]], holes: [] }] }];
+    expect(prepareBuildings(data).collides([23, 0], 0)).toBe(true);
+    data.roads.filter(r => r.nodes.includes("0-0") && r.nodes.includes("1-0")).forEach(r => { r.tags.bridge = "yes"; });
+    expect(prepareBuildings(data).collides([23, 0], 0)).toBe(false);
+  });
   it("keeps one-way streets whose legal way back leaves the map", () => {
     const data = grid();
     data.nodes.exit = [1200, 0];
