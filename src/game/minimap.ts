@@ -87,9 +87,9 @@ export function moveView(graph: Graph, width: number, height: number, view: MapV
 
 export function moveBounds(bounds: Bounds, width: number, height: number, view: MapView, factor: number,
   px = width / 2, pz = height / 2, dx = 0, dz = 0): MapView {
+  if (factor === 0) return boundsView(bounds);
   const fit = fitScale(bounds, width, height);
   const zoom = clamp(view.zoom * factor, 1, MAX_MAP_ZOOM);
-  if (zoom === 1) return boundsView(bounds);
   // The map point under (px, pz) stays under it while the scale changes.
   const shift = 1 / (fit * view.zoom) - 1 / (fit * zoom);
   return { zoom,

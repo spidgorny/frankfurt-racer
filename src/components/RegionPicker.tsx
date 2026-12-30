@@ -6,13 +6,14 @@ import { Bounds, MapView, boundsView, fitScale, moveBounds } from "@/game/minima
 import { Point } from "@/lib/model";
 import type { Highways } from "@/lib/region";
 import { tileBounds } from "@/lib/tiles";
+import { assetPath } from "@/lib/runtime";
 
 type Data = { region: Highways; bounds: Bounds; quick: Bounds[] };
 type Props = { onPick: (lat: number, lon: number) => void; onClose: () => void };
 
 async function loadData(signal: AbortSignal): Promise<Data> {
-  const json = async <T,>(url: string) => {
-    const response = await fetch(url, { signal });
+  const json = async <T,>(url: `/${string}`) => {
+    const response = await fetch(assetPath(url), { signal });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return await response.json() as T;
   };

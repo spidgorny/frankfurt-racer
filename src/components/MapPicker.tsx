@@ -87,7 +87,7 @@ export default function MapPicker({ graph, water, start, end, car, nickname, nic
     </header>
     <div className="map-view">
       <canvas ref={canvas} tabIndex={0} {...gestures}
-        aria-label="City map. Click to place the selected point. Plus and minus zoom, arrow keys pan, 0 shows the whole city." />
+        aria-label="City map. Drag to pan, scroll or pinch to zoom. Click to place the selected point. Plus and minus zoom, arrow keys pan, 0 shows the whole city." />
       <div className="map-zoom" role="group" aria-label="Map zoom">
         <button type="button" onClick={() => move(1.6)} aria-label="Zoom in">+</button>
         <button type="button" onClick={() => move(1 / 1.6)} aria-label="Zoom out">−</button>
@@ -95,7 +95,7 @@ export default function MapPicker({ graph, water, start, end, car, nickname, nic
       </div>
     </div>
     <footer>
-      <p role="status">{message || `Click the map to place your ${placing === "start" ? "spawn point" : "destination"}. ${(apart / 1000).toFixed(2)} km apart.`}</p>
+      <p role="status">{message || `Drag to pan · scroll or pinch to zoom. Click to place your ${placing === "start" ? "spawn point" : "destination"}. ${(apart / 1000).toFixed(2)} km apart.`}</p>
       <label>Your driver name
         <input className="nickname" value={nickname} maxLength={20} autoComplete="nickname" placeholder="Choose a nickname"
           onChange={e => onNickname(e.target.value)} aria-invalid={!!nicknameError} />

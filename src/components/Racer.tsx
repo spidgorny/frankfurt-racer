@@ -16,6 +16,7 @@ import { CityDetails, NO_DETAILS, createScene } from "@/game/scene";
 import { drawMinimap, drawRegionMap } from "@/game/minimap";
 import { loadRegion } from "@/game/loadRegion";
 import { createAudio } from "@/game/audio";
+import { STATIC_SITE, assetPath } from "@/lib/runtime";
 import { Highways, Rect, cityRects, rectGap } from "@/lib/region";
 type Region = { graph: Graph; rects: Rect[]; region: { places: Highways["places"] } };
 
@@ -46,8 +47,8 @@ function readGamepad(keys: Controls) {
   };
 }
 export const timeLabel = (ms: number) => `${Math.floor(ms / 60000).toString().padStart(2, "0")}:${((ms % 60000) / 1000).toFixed(2).padStart(5, "0")}`;
-async function request<T>(url: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-  const res = await fetch(url, {
+async function request<T>(url: `/${string}`, body?: unknown, signal?: AbortSignal): Promise<T> {
+  const res = await fetch(assetPath(url), {
     ...(body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}),
     signal: signal ?? AbortSignal.timeout(8000), cache: "no-store"
   });
@@ -120,6 +121,10 @@ export default function Racer() {
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const chosenCity = params.get("city") || "frankfurt", rawSeed = params.get("seed");
+    if (STATIC_SITE && !CITIES.some(c => c.id === chosenCity)) {
+      setError("This static edition supports bundled cities only. Open the home page to drive Frankfurt.");
+      setLoading(false); return;
+    }
     const chosenSeed = rawSeed === null ? randomSeed() : Number(rawSeed);
     const remoteCity = /^city-[a-f0-9]{12}$/.test(chosenCity) && params.get("snapshot")?.startsWith(`${chosenCity}-v1-`);
     if ((!CITIES.some(c => c.id === chosenCity) && !parseAreaId(chosenCity) && !remoteCity) || !Number.isInteger(chosenSeed) || chosenSeed < 0 || chosenSeed > 4294967295 ||
@@ -135,8 +140,8 @@ export default function Racer() {
     setSeed(chosenSeed);
     let cancelled = false;
     // A plain visit starts somewhere new in Greater Frankfurt; links keep their place.
-    if (["city", "seed", "from"].some(key => params.has(key))) { setCity(chosenCity); setInitialized(true); }
-    else fetch("/data/areas.json", { signal: AbortSignal.timeout(8000) })
+    if (STATIC_SITE || ["city", "seed", "from"].some(key => params.has(key))) { setCity(chosenCity); setInitialized(true); }
+    else fetch(assetPath("/data/areas.json"), { signal: AbortSignal.timeout(8000) })
       .then(response => response.json() as Promise<[number, number, string][]>)
       .then(areas => {
         const [x, y] = areas[randomSeed() % areas.length];
@@ -144,14 +149,14 @@ export default function Racer() {
         if (!cancelled) { setCity(randomArea.current); setInitialized(true); }
       })
       .catch(() => { if (!cancelled) setInitialized(true); });
-    request<{ cityImports: boolean }>("/api/cities").then(status => setCanImport(status.cityImports))
+    if (!STATIC_SITE) request<{ cityImports: boolean }>("/api/cities").then(status => setCanImport(status.cityImports))
       .catch(() => setSearchMessage("City import service unavailable. Bundled cities still work."));
     try { setNickname(localStorage.getItem("racer-nickname") || ""); }
     catch { setNotice("Browser storage is disabled. Local scores cannot survive a reload."); }
     const connection = () => setOnline(navigator.onLine);
     connection(); window.addEventListener("online", connection); window.addEventListener("offline", connection);
     if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") {
-      navigator.serviceWorker.register("/sw.js").then(async registration => {
+      navigator.serviceWorker.register(assetPath("/sw.js")).then(async registration => {
         await navigator.serviceWorker.ready;
         const worker = registration.active || navigator.serviceWorker.controller;
         worker?.postMessage({ type: "STATUS" });
@@ -172,12 +177,12 @@ export default function Racer() {
     const controller = new AbortController();
     setLoading(true); setError(""); setWorld(null); setPhase("ready"); controls.current = emptyControls();
     const area = parseAreaId(city);
-    const url = area ? `/api/areas/${area.join("/")}`
+    const url: `/${string}` = area ? `/api/areas/${area.join("/")}`
       : city.startsWith("city-") ? `/api/snapshots/${expectedVersion.current}` : `/data/${city}.json`;
     const cached = loaded.current;
     const prepared = cached && cached.data.city === city && cached.data.version === expectedVersion.current
       ? Promise.resolve(cached)
-      : fetch(url, { signal: controller.signal }).then(async response => {
+      : fetch(assetPath(url), { signal: controller.signal }).then(async response => {
         if (!response.ok) throw new Error(area ? "This map area could not be loaded. Try again shortly or pick another city."
           : "This city snapshot is unavailable. Reconnect or select Frankfurt.");
         const body = await response.json();
@@ -189,7 +194,7 @@ export default function Racer() {
         // Map details are decoration for bundled cities; play on without them if unavailable.
         const details: CityDetails = area ? { ...NO_DETAILS, ...body.details }
           : city.startsWith("city-") ? NO_DETAILS : await Promise.all([
-          fetch(`/data/${city}-props.json`, { signal: controller.signal })
+          fetch(assetPath(`/data/${city}-props.json`), { signal: controller.signal })
             .then(r => r.ok ? r.json() : null)
             .then(props => props?.version === data.version ? { ...NO_DETAILS, ...props } : NO_DETAILS)
             .catch(() => NO_DETAILS),
@@ -221,7 +226,7 @@ export default function Racer() {
       if (!isAddressOf(location.search, city, challenge)) {
         const plain = city === "frankfurt" || (city === randomArea.current && !picked && !mode);
         const params = new URLSearchParams(plain ? {} : { city, ...(city.startsWith("city-") ? { snapshot: data.version } : {}) });
-        history.replaceState(null, "", params.size ? `/?${params}` : "/");
+        history.replaceState(null, "", `${assetPath("/")}${params.size ? `?${params}` : ""}`);
       }
     }).catch(e => {
       if (controller.signal.aborted) return;
@@ -238,7 +243,8 @@ export default function Racer() {
   const refreshBoard = useCallback((challenge: Challenge) => {
     const sequence = ++boardSequence.current;
     setBoardMessage("Connecting to leaderboard…"); setScores([]);
-    request<{ scores: Score[] }>(`/api/leaderboard?challenge=${encodeURIComponent(challenge.id)}`)
+    if (STATIC_SITE) setBoardMessage("Local edition · times stay on this device. No online leaderboard.");
+    else request<{ scores: Score[] }>(`/api/leaderboard?challenge=${encodeURIComponent(challenge.id)}`)
       .then(data => {
         if (sequence !== boardSequence.current) return;
         setScores(data.scores); setBoardMessage(data.scores.length ? "Online · all scores unverified" : "No online times yet. Set the first one.");
@@ -263,7 +269,7 @@ export default function Racer() {
       localStorage.setItem("racer-scores", JSON.stringify([score, ...previous].slice(0, 100))); saved = true;
     } catch { setNotice("Local storage failed. This time is only available until you leave the page."); }
     setLocalScores(previous => [score, ...previous].sort((a, b) => a.durationMs - b.durationMs).slice(0, 5));
-    if (!token.current) { setScoreMessage(saved ? "Saved on this device. Not submitted: no online run was started." : "Not submitted. Browser storage is also unavailable."); return; }
+    if (!token.current) { setScoreMessage(saved ? STATIC_SITE ? "Saved on this device. This edition has no online leaderboard." : "Saved on this device. Not submitted: no online run was started." : "Not submitted. Browser storage is also unavailable."); return; }
     setScoreMessage("Local time retained. Submitting unverified time…");
     try {
       await request("/api/runs/finish", { token: token.current, durationMs: score.durationMs, distance: state.travelled, recoveries: recoveries.current, penalties: state.penalties });
@@ -304,10 +310,10 @@ export default function Racer() {
         return await response.json() as TramFile;
       };
       const [west, south, east, north] = world.data.bbox, area = parseAreaId(world.data.city);
-      const file = await get("/data/trams.json");
+      const file = await get(assetPath("/data/trams.json"));
       // The bundled file covers Hesse; streamed areas elsewhere ask OpenStreetMap.
       const near = file.routes.some(route => route.line.some(([x, y]) => x > west && x < east && y > south && y < north));
-      return near || !area ? file : get(`/api/trams/${area[0]}/${area[1]}`);
+      return near || !area ? file : get(assetPath(`/api/trams/${area[0]}/${area[1]}`));
     };
     void loadTrams().then(file => { if (!disposed) traffic = createTraffic(prepareRoutes(file, world.data.origin), keepClear); })
       .catch(e => console.warn("Trams unavailable", e));
@@ -322,6 +328,11 @@ export default function Racer() {
     const explore = (built: Awaited<ReturnType<typeof loadRegion>>) => {
       if (disposed) return;
       const rects = built?.rects ?? cityRects({ [home]: world.data.bbox }, origin);
+      if (STATIC_SITE) {
+        graph = built?.graph ?? world.graph;
+        region.current = { graph, rects, region: { places: built?.region.places ?? [] } };
+        return;
+      }
       tiles = view.stream({ base: built?.graph ?? world.graph, origin, covered: rects,
         knownBuildings: world.data.buildings.map(b => b.id), ground: !built, onNotice: setNotice });
       graph = tiles.graph;
@@ -438,7 +449,9 @@ export default function Racer() {
     if (!/^[\p{L}\p{N} _-]{2,20}$/u.test(name)) { setNickError("Use 2–20 letters, numbers, spaces, _ or -."); return; }
     setNickError(""); setScoreMessage(""); starting.current = true; setPreparing(true);
     try { localStorage.setItem("racer-nickname", name); } catch { setNotice("Nickname could not be saved on this browser."); }
-    try {
+    if (STATIC_SITE) {
+      token.current = null; setNotice("Local run started. Times stay on this device.");
+    } else try {
       const result = await request<{ token: string }>("/api/runs/start", { challengeId: world.challenge.id, nickname: name });
       token.current = result.token; setNotice("Online run started. Results are casual and unverified.");
     } catch (e) {
@@ -547,7 +560,7 @@ export default function Racer() {
   }
   async function share() {
     if (!world) return;
-    const link = `${location.origin}/?${challengeParams(city, world.challenge)}`;
+    const link = `${location.origin}${assetPath("/")}?${challengeParams(city, world.challenge)}`;
     try { await navigator.clipboard.writeText(link); setNotice("Challenge link copied. Everyone gets the same start, finish, snapshot and rules."); }
     catch { setNotice(`Copy this link to share this exact challenge: ${link}`); }
   }
@@ -563,14 +576,14 @@ export default function Racer() {
   const area = parseAreaId(city);
   // Areas nobody imported come straight from OpenStreetMap and have no surveyed roofs.
   const live = !!area && world?.data.provenance.provider === "OpenStreetMap";
-  const downloadUrl = area ? `/api/areas/${area.join("/")}`
-    : city.startsWith("city-") ? `/api/snapshots/${world?.data.version || expectedVersion.current}` : `/data/${city}.json`;
+  const downloadUrl = assetPath(area ? `/api/areas/${area.join("/")}`
+    : city.startsWith("city-") ? `/api/snapshots/${world?.data.version || expectedVersion.current}` : `/data/${city}.json`);
   const originStreet = world ? world.graph.edges[world.graph.adj.get(world.challenge.start)![0].edge].name : "Loading streets…";
   const endStreet = world ? world.graph.edges.find(e => e.a === world.challenge.end || e.b === world.challenge.end)?.name : "";
 
   return <main className={`racer ${phase === "running" ? "is-racing" : ""}`}>
     <header className="topbar">
-      <a className="brand" href="/" aria-label="Frankfurt Racer home"><span className="brand-mark" aria-hidden="true">F<span>R</span></span><span>FRANKFURT<span className="brand-light">RACER</span></span></a>
+      <a className="brand" href={assetPath("/")} aria-label="Frankfurt Racer home"><span className="brand-mark" aria-hidden="true">F<span>R</span></span><span>FRANKFURT<span className="brand-light">RACER</span></span></a>
       <div className="header-centre"><span className="live-dot" /> OPEN STREETS. OPEN ROUTES.</div>
       <button className="city-toggle" onClick={() => setCityPicker(v => !v)} disabled={phase === "running" || preparing || importing} aria-expanded={cityPicker}>
         <span aria-hidden="true">◎</span> {currentCity.name} <span aria-hidden="true">⌄</span>
@@ -578,9 +591,10 @@ export default function Racer() {
     </header>
     {cityPicker && <section className="city-picker" aria-label="Choose a city">
       <div className="section-title"><h2>Find your next city</h2><button className="text-button" disabled={importing} onClick={() => setCityPicker(false)} aria-label="Close city selection">×</button></div>
-      <form onSubmit={search}><label htmlFor="city-search">Search cities via Tachyon</label><div className="search-row"><input id="city-search" placeholder="City name" value={query} minLength={2} maxLength={80} onChange={e => setQuery(e.target.value)} required /><button type="submit">Search</button></div></form>
-      <button type="button" className="city-result" disabled={phase === "running" || preparing || importing} onClick={() => setRegionOpen(true)}>
-        Pick anywhere on the map<span>Greater Frankfurt and the Rhine-Main region ↗</span></button>
+      {STATIC_SITE ? <p className="small">Static edition: choose a bundled city. Global search and live map streaming need the server edition.</p>
+        : <><form onSubmit={search}><label htmlFor="city-search">Search cities via Tachyon</label><div className="search-row"><input id="city-search" placeholder="City name" value={query} minLength={2} maxLength={80} onChange={e => setQuery(e.target.value)} required /><button type="submit">Search</button></div></form>
+        <button type="button" className="city-result" disabled={phase === "running" || preparing || importing} onClick={() => setRegionOpen(true)}>
+          Pick anywhere on the map<span>Greater Frankfurt and the Rhine-Main region ↗</span></button></>}
       <p className="small">Ready to drive · curated Geofabrik extracts</p>
       {CITIES.filter(c => !query || c.name.toLowerCase().includes(query.toLowerCase())).map(c => <button className="city-result" key={c.id} onClick={() => chooseCity(c.id)}>{c.name}<span>{c.detail} ↗</span></button>)}
       <p className="small" role="status">{searchMessage}</p>
@@ -617,13 +631,13 @@ export default function Racer() {
         {!!localScores.length && <><h3>On this device · unverified</h3><ol>{localScores.map((s, i) => <li key={i}><span>↳</span><strong>{s.nickname}</strong><time>{timeLabel(s.durationMs)}</time></li>)}</ol></>}
         {!scores.length && !localScores.length && <div className="empty-board"><span aria-hidden="true">⚑</span><p>A clear board.<br />A city full of possibilities.</p></div>}
       </section>
-      <div className="sidebar-bottom"><span className="status-dot" />{!online ? "Offline · local play" : offlineReady ? "Frankfurt installed for offline play" : "Bundled map · no tile requests"}<small>Simplified tyre physics. Not a driving simulator.</small></div>
+      <div className="sidebar-bottom"><span className="status-dot" />{STATIC_SITE ? "Static edition · local scores only" : !online ? "Offline · local play" : offlineReady ? "Frankfurt installed for offline play" : "Bundled map · no tile requests"}<small>Simplified tyre physics. Not a driving simulator.</small></div>
     </aside>
     <section className="world" aria-label="Race">
       <div ref={host} className="scene" />
       <div className="world-caption"><span>{currentCity.name.toUpperCase()}</span><span>OSM BUILDINGS / PROCEDURAL CITY</span></div>
       {loading && <div className="centre-message" role="status"><span className="loader" /><h2>Building your city</h2><p>Reading roads and real building footprints.</p></div>}
-      {error && <div className="centre-message error-message" role="alert"><h2>The city couldn’t load</h2><p>{error}</p><a href="/">Load the current Frankfurt challenge</a></div>}
+      {error && <div className="centre-message error-message" role="alert"><h2>The city couldn’t load</h2><p>{error}</p><a href={assetPath("/")}>Load the current Frankfurt challenge</a></div>}
       {world && !error && <>
         <div className="race-top"><div className={`phase-badge ${phase}`}><span className="live-dot" />{phase === "ready" ? "YOUR ROUTE AWAITS" : phase === "finished" ? "DESTINATION REACHED" : "TIME TRIAL IN PROGRESS"}</div><div className="timer"><span>ELAPSED</span><time>{timeLabel(hud.elapsed * 1000)}</time></div></div>
         {phase === "ready" && <div className="start-hint"><span className="hint-line" /><p>Find your own way there.</p><span>Press Enter to start the engine. Hold S at a standstill to reverse.</span></div>}

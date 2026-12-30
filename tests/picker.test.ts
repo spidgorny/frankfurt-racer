@@ -13,12 +13,19 @@ describe("zooming the full map", () => {
     expect(zoomed.x + 100 / scale(4)).toBeCloseTo(full.x + 100 / scale(1));
     expect(zoomed.z).toBeCloseTo(full.z);
   });
-  it("limits zoom and panning, and recentres when zoomed all the way out", () => {
+  it("limits zoom and panning, with an explicit reset to the whole city", () => {
     const zoomed = moveView(graph, 440, 440, full, 1000);
     expect(zoomed.zoom).toBe(MAX_MAP_ZOOM);
     expect(moveView(graph, 440, 440, zoomed, 1, 220, 220, -1e6, 1e6)).toMatchObject({ x: 800, z: 0 });
     expect(moveView(graph, 440, 440, zoomed, 0)).toEqual(full);
-    expect(moveView(graph, 440, 440, full, 1, 220, 220, 500, 500)).toEqual(full);
+    expect(moveView(graph, 440, 440, full, 1, 220, 220, 500, 500)).toMatchObject({ zoom: 1, x: 0, z: 0 });
+  });
+  it("pans at the initial zoom and does not snap back when zooming out", () => {
+    const dragged = moveView(graph, 440, 440, full, 1, undefined, undefined, 60, -35);
+    expect(dragged).toMatchObject({ zoom: 1, x: full.x - 120, z: full.z + 70 });
+    const zoomed = moveView(graph, 440, 440, dragged, 2);
+    expect(moveView(graph, 440, 440, zoomed, .5)).toEqual(dragged);
+    expect(moveView(graph, 440, 440, dragged, 0)).toEqual(full);
   });
 });
 

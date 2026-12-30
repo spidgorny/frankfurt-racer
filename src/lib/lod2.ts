@@ -1,6 +1,7 @@
 import { Building } from "./buildings";
 import { cellKey } from "./graph";
 import { Point } from "./model";
+import { assetPath } from "./runtime";
 
 /** Roof corners as x, z, height above ground, all in decimetres. */
 export type Lod2 = Record<string, number[][]>;
@@ -11,7 +12,7 @@ export type Wall = { a: Corner; b: Corner; baseA: number; baseB: number };
 /** The LoD2 file of a bundled city, or nothing if it is missing or belongs to another snapshot. */
 export async function fetchLod2(city: string, version: string, signal?: AbortSignal): Promise<Lod2 | undefined> {
   try {
-    const response = await fetch(`/data/${city}-lod2.json`, { signal });
+    const response = await fetch(assetPath(`/data/${city}-lod2.json`), { signal });
     const file = response.ok ? await response.json() : null;
     return file?.version === version ? file.buildings : undefined;
   } catch { return undefined; }

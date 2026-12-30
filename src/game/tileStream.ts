@@ -4,6 +4,7 @@ import { Point } from "@/lib/model";
 import { Rect, inRect, rectGap } from "@/lib/region";
 import { createDrivingGraph, localProjection, tileRect } from "@/lib/tileWorld";
 import { OsmTile } from "@/lib/tiles";
+import { assetPath } from "@/lib/runtime";
 import { createBuildings } from "./buildingLayer";
 import { createStreetLabels } from "./labels";
 import { createRoadMeshes } from "./roadMeshes";
@@ -67,7 +68,7 @@ export function createTileStream(scene: THREE.Scene, { base, origin, covered, kn
   }
   function load(tile: Tile) {
     loading++; tile.retryAt = undefined;
-    fetch(`/api/tiles/${tile.x}/${tile.y}`, { signal: AbortSignal.timeout(150000) })
+    fetch(assetPath(`/api/tiles/${tile.x}/${tile.y}`), { signal: AbortSignal.timeout(150000) })
       .then(async response => {
         if (!response.ok) throw new Error((await response.json().catch(() => null))?.error || `HTTP ${response.status}`);
         const data = await response.json() as OsmTile;

@@ -43,6 +43,43 @@ cp .env.example .env.local
 All credentials are server-only. Restart/rebuild Next.js after configuring.
 Nothing in this repository provisions cloud resources.
 
+### GitHub Pages (no MongoDB or server)
+
+Pages serves static files; it cannot run Next.js APIs, MongoDB, Tachyon or live
+OSM imports. The **static edition** keeps driving, sound, bundled cities,
+regional roads, trams, map route picking, share links and device-local times.
+Global city search, arbitrary spawns, live map tiles and the online leaderboard
+are disabled explicitly. Share links work between static editions with the same
+bundled snapshots; server-only area links show an unsupported-city message.
+Terrain elevation still comes from the configured public terrain endpoint and
+falls back to a flat map when unavailable.
+
+To prepare a project site (replace `FrankfurtRacer` with your repository name):
+
+```sh
+npm ci
+NEXT_PUBLIC_BASE_PATH=/FrankfurtRacer npm run build:pages
+```
+
+Upload **the contents of `out/`**, including `.nojekyll`. Use an empty
+`NEXT_PUBLIC_BASE_PATH` for an `owner.github.io` repository or root custom domain.
+The build stages a client-only copy without API/server sources or `.env.local`;
+it never moves the working source tree or needs a database. The regular
+`npm run build` remains the full server edition.
+
+For GitHub deployment:
+
+1. Push this code to your GitHub repository (no remote is configured locally yet).
+2. In **Settings → Pages → Build and deployment**, choose **GitHub Actions**.
+3. In **Actions**, select **Deploy static game to GitHub Pages → Run workflow**.
+   The workflow derives the correct base path, builds `out/` and deploys it.
+
+The workflow is manual, not triggered by every push. No deployment has been
+performed. Never put MongoDB/geocoder credentials in `NEXT_PUBLIC_*` variables:
+they are embedded in public JavaScript. GitHub Pages does not apply the server
+edition's custom security headers. Browser sound requires a user gesture;
+offline play requires one successful installation over HTTPS first.
+
 ### Local MongoDB and Tachyon
 
 With Docker and Docker Compose running, start the optional local services:
@@ -147,6 +184,13 @@ Engine revs, tyre/skid noise, wind, impacts, checkpoints and start/finish cues a
 synthesized locally with Web Audio (no downloaded or third-party audio assets).
 Sound starts after a keyboard/touch gesture. The **Sound on/off** button remembers
 mute on this browser. Opening the map or leaving the tab silences audio.
+
+### Map navigation
+
+The expanded map supports dragging even at the initial whole-city zoom, wheel
+zoom around the pointer and two-finger pinch/drag. Arrow keys pan; +/− zoom;
+0 or the fit button resets the view. Panning is bounded to the loaded map area:
+the static edition cannot discover streets outside its bundled snapshots.
 
 ### Looks
 

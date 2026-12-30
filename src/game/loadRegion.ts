@@ -1,4 +1,5 @@
 import { Point, Snapshot } from "@/lib/model";
+import { assetPath } from "@/lib/runtime";
 import { Highways, PackedWorld, World, buildWorld, packWorld, unpackWorld } from "@/lib/region";
 
 type Collides = (p: Point, y: number) => boolean;
@@ -18,7 +19,7 @@ function inWorker(home: Snapshot) {
 
 // Offline before the worker script was cached: the page's own code can still do it, with a short stall.
 async function onMainThread(home: Snapshot, collides: Collides) {
-  const response = await fetch("/data/highways.json");
+  const response = await fetch(assetPath("/data/highways.json"));
   if (!response.ok) throw new Error(`Regional roads: HTTP ${response.status}`);
   const world = buildWorld(home, await response.json() as Highways, collides);
   return world && packWorld(world);

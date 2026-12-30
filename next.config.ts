@@ -1,7 +1,10 @@
 import type { NextConfig } from "next";
+const staticSite = process.env.NEXT_PUBLIC_STATIC_EXPORT === "true";
 const config: NextConfig = {
+  ...(staticSite ? { output: "export" as const, trailingSlash: true } : {}),
+  basePath: process.env.NEXT_PUBLIC_BASE_PATH || "",
   poweredByHeader: false,
-  async headers() {
+  ...(!staticSite ? { async headers() {
     return [{
       source: "/:path*",
       headers: [
@@ -11,6 +14,6 @@ const config: NextConfig = {
         { key: "X-Frame-Options", value: "DENY" }
       ]
     }];
-  }
+  } } : {})
 };
 export default config;

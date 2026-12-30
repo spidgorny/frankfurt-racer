@@ -3,6 +3,7 @@ import { prepareBuildings } from "@/lib/buildings";
 import { buildGraph } from "@/lib/graph";
 import { fetchLod2, moveLod2, withLod2 } from "@/lib/lod2";
 import { Point, snapshotSchema } from "@/lib/model";
+import { assetPath } from "@/lib/runtime";
 import { Rect, World, inRect, reframe, reframeSnapshot, rectGap } from "@/lib/region";
 import type { CityDetails } from "./scene";
 import { createBuildings, polygonShape } from "./buildingLayer";
@@ -14,11 +15,11 @@ import { StreetObject, createProps } from "./props";
 const LOAD_WITHIN = 1500, DROP_BEYOND = 2800;
 
 async function fetchCity(id: string, origin: Point) {
-  const response = await fetch(`/data/${id}.json`);
+  const response = await fetch(assetPath(`/data/${id}.json`));
   if (!response.ok) throw new Error(`No snapshot for ${id}.`);
   const source = snapshotSchema.parse(await response.json());
   const data = reframeSnapshot(source, origin), move = reframe(source.origin, origin);
-  const props = await fetch(`/data/${id}-props.json`).then(r => r.ok ? r.json() : null).catch(() => null) as
+  const props = await fetch(assetPath(`/data/${id}-props.json`)).then(r => r.ok ? r.json() : null).catch(() => null) as
     (CityDetails & { version: string }) | null;
   const ring = (points: Point[]) => points.map(move);
   const details: CityDetails | null = props?.version === data.version ? {
