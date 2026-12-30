@@ -4,6 +4,7 @@ import { Point } from "@/lib/model";
 import { Rect, RoadSign, World, inRect, roadSigns } from "@/lib/region";
 import { WATER_LEVEL } from "./structures";
 import { polygonShape } from "./buildingLayer";
+import { texturize } from "./surfaces";
 
 const pointInRing = ([x, z]: Point, ring: Point[]) => {
   let inside = false;
@@ -74,11 +75,12 @@ export function createHighway(scene: THREE.Scene, world: World, home: Rect) {
   }
 
   const lambert = (color: string, side: THREE.Side = THREE.FrontSide) => new THREE.MeshStandardMaterial({ color, roughness: .9, side });
+  const tarmac = (color: string) => texturize(new THREE.MeshBasicMaterial({ color }), "asphalt");
   const materials = {
-    shoulder: lambert("#b9bdb2"), asphalt: new THREE.MeshBasicMaterial({ color: "#687a7b" }),
-    motorway: new THREE.MeshBasicMaterial({ color: "#596568" }),
+    shoulder: texturize(lambert("#b9bdb2"), "gravel"), asphalt: tarmac("#687a7b"), motorway: tarmac("#596568"),
     paint: new THREE.MeshBasicMaterial({ color: "#eef0e6" }), rail: lambert("#c9d0d4"),
-    grass: lambert("#9dbb94"), deck: lambert("#a7a399", THREE.DoubleSide), earth: lambert("#8aa878", THREE.DoubleSide),
+    grass: texturize(lambert("#8cb078"), "grass"), deck: lambert("#a7a399", THREE.DoubleSide),
+    earth: texturize(lambert("#8aa878", THREE.DoubleSide), "grass"),
     trunk: lambert("#7b5f46"), crown: lambert("#4f7d52"), post: lambert("#78858a"),
     water: new THREE.MeshStandardMaterial({ color: "#4f8ba3", roughness: .35, metalness: .1 })
   };

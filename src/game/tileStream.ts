@@ -6,7 +6,8 @@ import { createDrivingGraph, localProjection, tileRect } from "@/lib/tileWorld";
 import { OsmTile } from "@/lib/tiles";
 import { createBuildings } from "./buildingLayer";
 import { createStreetLabels } from "./labels";
-import { ROAD_COLOURS, roadMatrix } from "./roadMeshes";
+import { createRoadMeshes } from "./roadMeshes";
+import { texturize } from "./surfaces";
 
 const LOAD_WITHIN = 650, DRAW_WITHIN = 1800, PARALLEL = 2;
 
@@ -29,29 +30,14 @@ export function createTileStream(scene: THREE.Scene, { base, origin, covered, kn
   const tiles = new Map<string, Tile>();
   let loading = 0, disposed = false, warned = false, current: Point = [0, 0];
 
-  const material = (color: string) => new THREE.MeshStandardMaterial({ color, roughness: .88 });
   function roadGroup(edges: Edge[], rect: Rect) {
-    const group = new THREE.Group(), dummy = new THREE.Object3D();
-    const ribbon = new THREE.BoxGeometry(1, 1, 1, 1, 1, 16), surface = new THREE.MeshBasicMaterial({ color: "#ffffff" });
-    const curb = new THREE.InstancedMesh(ribbon, material("#d4d8c9"), edges.length);
-    const asphalt = new THREE.InstancedMesh(ribbon, surface, edges.length);
-    const caps = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, .08, 12), surface, edges.length * 2);
-    edges.forEach((e, i) => {
-      const colour = new THREE.Color(ROAD_COLOURS[e.surface] ?? "#697d7c");
-      curb.setMatrixAt(i, roadMatrix(e, e.width + 2, -.08));
-      asphalt.setMatrixAt(i, roadMatrix(e, e.width, .02)); asphalt.setColorAt(i, colour);
-      [e.p, e.q].forEach((p, j) => {
-        dummy.position.set(p[0], (j ? e.y2 : e.y) + .025, p[1]);
-        dummy.scale.set(e.width / 2, 1, e.width / 2); dummy.updateMatrix();
-        caps.setMatrixAt(i * 2 + j, dummy.matrix); caps.setColorAt(i * 2 + j, colour);
-      });
-    });
-    group.add(curb, asphalt, caps);
+    const group = new THREE.Group();
+    group.add(...createRoadMeshes(edges));
     if (ground) {
       const width = rect.maxX - rect.minX, depth = rect.maxZ - rect.minZ;
       // Subdivided so it can bend over hills.
       const land = new THREE.Mesh(new THREE.PlaneGeometry(width, depth, Math.ceil(width / 10), Math.ceil(depth / 10)),
-        material("#afc3b0"));
+        texturize(new THREE.MeshStandardMaterial({ color: "#afc3b0", roughness: .88 }), "yard"));
       land.rotation.x = -Math.PI / 2; land.position.set((rect.minX + rect.maxX) / 2, -.2, (rect.minZ + rect.maxZ) / 2);
       group.add(land);
     }

@@ -34,7 +34,7 @@ export function createDrape(scene: THREE.Scene) {
   const patch = (material: THREE.Material) => {
     if (patched.has(material)) return;
     patched.add(material);
-    const original = material.onBeforeCompile, key = `terrain|${original.toString()}`;
+    const original = material.onBeforeCompile, key = `terrain|${material.customProgramCacheKey()}`;
     material.onBeforeCompile = (shader, renderer) => {
       original.call(material, shader, renderer);
       Object.assign(shader.uniforms, uniforms);

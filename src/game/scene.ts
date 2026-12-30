@@ -13,7 +13,8 @@ import { createStreetLabels } from "./labels";
 import { StreetObject, createProps } from "./props";
 import { createSkyDome } from "./sky";
 import { createDrape } from "./terrain";
-import { ROAD_COLOURS, roadMatrix } from "./roadMeshes";
+import { createRoadMeshes, roadMatrix } from "./roadMeshes";
+import { disposeSurfaces, texturize } from "./surfaces";
 import { createTileStream } from "./tileStream";
 import { createLife } from "./life";
 import { Life } from "@/lib/traffic";
@@ -46,7 +47,7 @@ export function createScene(host: HTMLElement, graph: Graph, { buildings, cells,
   scene.add(sky.mesh);
   scene.add(new THREE.HemisphereLight("#f0fbff", "#9aa98e", 2.4));
   const sun = new THREE.DirectionalLight("#ffe3b2", 3.2); sun.position.set(-180, 400, 220); scene.add(sun);
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000), material("#afc3b0"));
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000), texturize(material("#afc3b0"), "yard"));
   ground.rotation.x = -Math.PI / 2; ground.position.y = -7; scene.add(ground);
   const roads = graph.edges.filter(e => e.enabled && graph.component.has(e.a) && graph.component.has(e.b));
   const { minX, minZ, maxX, maxZ } = graph.bounds;
@@ -78,7 +79,7 @@ export function createScene(host: HTMLElement, graph: Graph, { buildings, cells,
   const land = document.createElement("canvas"); land.width = land.height = 2048;
   const paint = land.getContext("2d")!;
   paint.fillStyle = "#afc3b0"; paint.fillRect(0, 0, 2048, 2048);
-  for (const [rings, color] of [[details.green, "#86ab78"], [details.parking, "#8f9a9d"]] as const) {
+  for (const [rings, color] of [[details.green, "#729c5c"], [details.parking, "#8f9a9d"]] as const) {
     paint.fillStyle = color;
     for (const ring of rings) {
       paint.beginPath();
@@ -94,7 +95,7 @@ export function createScene(host: HTMLElement, graph: Graph, { buildings, cells,
   }
   const landTexture = new THREE.CanvasTexture(land);
   landTexture.colorSpace = THREE.SRGBColorSpace; landTexture.anisotropy = 4;
-  const terrainMaterial = material("#ffffff"); terrainMaterial.map = landTexture;
+  const terrainMaterial = texturize(material("#ffffff"), "land"); terrainMaterial.map = landTexture;
   terrainMaterial.alphaMap = terrainTexture; terrainMaterial.alphaTest = .5;
   // Subdivided so it can bend over hills.
   const terrain = new THREE.Mesh(new THREE.PlaneGeometry(width, depth, Math.ceil(width / 10), Math.ceil(depth / 10)), terrainMaterial);
@@ -108,18 +109,9 @@ export function createScene(host: HTMLElement, graph: Graph, { buildings, cells,
   scene.add(border);
   const box = new THREE.BoxGeometry(1, 1, 1);
   const ribbon = new THREE.BoxGeometry(1, 1, 1, 1, 1, 16);
-  const curb = new THREE.InstancedMesh(ribbon, material("#d4d8c9"), roads.length);
-  const roadMaterial = new THREE.MeshBasicMaterial({ color: "#ffffff" });
-  const asphalt = new THREE.InstancedMesh(ribbon, roadMaterial, roads.length);
-  const surfaceColour = (e: Edge) => new THREE.Color(ROAD_COLOURS[e.surface] ?? "#697d7c");
-  roads.forEach((edge, i) => {
-    curb.setMatrixAt(i, roadMatrix(edge, edge.width + 2, -.08));
-    asphalt.setMatrixAt(i, roadMatrix(edge, edge.width, .02));
-    asphalt.setColorAt(i, surfaceColour(edge));
-  });
-  scene.add(curb, asphalt);
+  scene.add(...createRoadMeshes(roads));
   const lanes = roads.flatMap(e => [...(e.bikeLeft ? [{ e, side: -1 }] : []), ...(e.bikeRight ? [{ e, side: 1 }] : [])]);
-  const bikeLanes = new THREE.InstancedMesh(ribbon, new THREE.MeshBasicMaterial({ color: "#a8655a" }), lanes.length);
+  const bikeLanes = new THREE.InstancedMesh(ribbon, texturize(new THREE.MeshBasicMaterial({ color: "#a8655a" }), "asphalt"), lanes.length);
   lanes.forEach(({ e, side }, i) => {
     const offset = side * (e.width / 2 - .75), x = -(e.q[1] - e.p[1]) / e.length * offset, z = (e.q[0] - e.p[0]) / e.length * offset;
     const moved = { ...e, p: [e.p[0] + x, e.p[1] + z] as Point, q: [e.q[0] + x, e.q[1] + z] as Point };
@@ -130,15 +122,7 @@ export function createScene(host: HTMLElement, graph: Graph, { buildings, cells,
   barriers.forEach(([x, z], i) => posts.setMatrixAt(i, new THREE.Matrix4().makeTranslation(x, .5, z)));
   scene.add(posts);
   const structures = createStructures(scene, graph, roads, water);
-  const junctionGeo = new THREE.CylinderGeometry(1, 1, .08, 12);
-  const caps = new THREE.InstancedMesh(junctionGeo, roadMaterial, roads.length * 2);
   const dummy = new THREE.Object3D();
-  roads.forEach((e, i) => [e.p, e.q].forEach((p, j) => {
-    dummy.position.set(p[0], (j ? e.y2 : e.y) + .025, p[1]);
-    dummy.scale.set(e.width / 2, 1, e.width / 2); dummy.rotation.set(0, 0, 0); dummy.updateMatrix();
-    caps.setMatrixAt(i * 2 + j, dummy.matrix); caps.setColorAt(i * 2 + j, surfaceColour(e));
-  }));
-  scene.add(caps);
   const stripeEdges = roads.filter(e => e.width > 7 && e.length > 12);
   const stripes = new THREE.InstancedMesh(ribbon, material("#d2d7c9"), stripeEdges.length);
   stripeEdges.forEach((e, i) => {
@@ -330,7 +314,7 @@ export function createScene(host: HTMLElement, graph: Graph, { buildings, cells,
     dispose() {
       resize.disconnect(); renderer.domElement.removeEventListener("webglcontextlost", contextLost);
       highway?.dispose(); cities?.dispose(); tiles?.dispose();
-      labels.dispose(); life.dispose(); props.dispose(); facades.dispose(); tunnels.dispose(); structures.dispose(); landTexture.dispose();
+      labels.dispose(); life.dispose(); props.dispose(); facades.dispose(); tunnels.dispose(); structures.dispose(); landTexture.dispose(); disposeSurfaces();
       const geometries = new Set<THREE.BufferGeometry>(), materials = new Set<THREE.Material>();
       scene.traverse(o => {
         if (o instanceof THREE.Mesh || o instanceof THREE.Line) {

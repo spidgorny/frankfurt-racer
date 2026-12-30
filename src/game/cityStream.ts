@@ -6,6 +6,7 @@ import { Point, snapshotSchema } from "@/lib/model";
 import { Rect, World, inRect, reframe, reframeSnapshot, rectGap } from "@/lib/region";
 import type { CityDetails } from "./scene";
 import { createBuildings, polygonShape } from "./buildingLayer";
+import { texturize } from "./surfaces";
 import { createFacades, createTramTracks, facadeSigns } from "./city";
 import { createStreetLabels } from "./labels";
 import { StreetObject, createProps } from "./props";
@@ -74,7 +75,7 @@ export function createCityStream(scene: THREE.Scene, world: World, home: string,
       layer.props = createProps(graph, layer.group, [...details.objects, ...carParks]);
       layer.facades = createFacades(layer.group, facadeSigns(layer.prepared!.shapes.buildings, layer.prepared!.shapes.cells, details.places));
       createTramTracks(layer.group, graph, details.tram);
-      const park = new THREE.MeshStandardMaterial({ color: "#86ab78", roughness: .9 });
+      const park = texturize(new THREE.MeshStandardMaterial({ color: "#729c5c", roughness: .9 }), "grass");
       for (const ring of details.green) if (ring.length > 2) {
         const mesh = new THREE.Mesh(new THREE.ShapeGeometry(polygonShape(ring, [])), park);
         mesh.rotation.x = -Math.PI / 2; mesh.position.y = -.12; layer.group.add(mesh);

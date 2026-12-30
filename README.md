@@ -143,6 +143,11 @@ a tram).
 
 ### Looks
 
+Roads, pavements, ground and lawns use small textures generated in the browser
+(`src/game/surfaces.ts`; no image files). Each mapped `surface` gets its own
+pattern: asphalt, stone setts, rough cobbles, paving stones, concrete slabs,
+gravel, earth or grass. The pattern sizes are illustrative, not surveyed.
+
 Bundled cities draw roof shapes from Hesse's official LoD2 building model
 (© Hessische Verwaltung für Bodenmanagement und Geoinformation,
 [dl-de/by-2-0](https://www.govdata.de/dl-de/by-2-0)), matched to the OSM
