@@ -3,6 +3,7 @@ import { Building, hitsBuilding } from "@/lib/buildings";
 import { Edge, Graph, cellKey, project } from "@/lib/graph";
 import { Point } from "@/lib/model";
 import { trackHeight } from "@/lib/trams";
+import { roadRotation } from "./roadMeshes";
 
 export type Place = [kind: "business" | "museum" | "landmark", x: number, z: number, name: string];
 export type FacadeSign = {
@@ -245,11 +246,11 @@ export function createTramTracks(scene: THREE.Object3D, graph: Graph, lines: Poi
   }
   const rails = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1),
     new THREE.MeshBasicMaterial({ color: "#3b4548" }), pieces.length);
-  const dummy = new THREE.Object3D(), forward = new THREE.Vector3(0, 0, 1);
+  const dummy = new THREE.Object3D();
   pieces.forEach(([p, q], i) => {
     const direction = q.clone().sub(p), length = direction.length();
     dummy.position.copy(p).add(q).multiplyScalar(.5);
-    dummy.quaternion.setFromUnitVectors(forward, direction.normalize());
+    dummy.quaternion.copy(roadRotation(direction));
     dummy.scale.set(.13, .03, length); dummy.updateMatrix(); rails.setMatrixAt(i, dummy.matrix);
   });
   scene.add(rails);

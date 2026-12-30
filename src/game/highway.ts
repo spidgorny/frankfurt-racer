@@ -5,6 +5,7 @@ import { Rect, RoadSign, World, inRect, roadSigns } from "@/lib/region";
 import { WATER_LEVEL } from "./structures";
 import { polygonShape } from "./buildingLayer";
 import { texturize } from "./surfaces";
+import { roadRotation } from "./roadMeshes";
 
 const pointInRing = ([x, z]: Point, ring: Point[]) => {
   let inside = false;
@@ -120,7 +121,7 @@ export function createHighway(scene: THREE.Scene, world: World, home: Rect) {
       };
       const a = at(from), b = at(to), direction = b.clone().sub(a), length = direction.length();
       put(material, ribbon, new THREE.Matrix4().compose(a.add(b).multiplyScalar(.5),
-        new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), direction.normalize()),
+        roadRotation(direction),
         new THREE.Vector3(width, height, length + .15)));
     };
     const deck: number[] = [], earth: number[] = [];

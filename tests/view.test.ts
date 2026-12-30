@@ -6,6 +6,36 @@ import { placeObject } from "../src/game/props";
 import { streetSigns } from "../src/game/labels";
 import { facadeSigns, roofedEdges } from "../src/game/city";
 import { grid } from "./fixtures";
+import { Vector3 } from "three";
+import { roadMatrix } from "../src/game/roadMeshes";
+
+describe("sloping road geometry", () => {
+  const base = buildGraph(grid()).edges[0];
+  it("keeps the width horizontal and the top upright for every heading, uphill and downhill", () => {
+    for (const [dx, dz] of [[1, -100], [-1, -100], [0, -100], [100, 0], [100, 100], [-100, 100], [0, 100], [-100, -100]]) {
+      for (const rise of [-8, -1, 0, 1, 8]) {
+        const edge = { ...base, p: [50, 20] as [number, number], q: [50 + dx, 20 + dz] as [number, number], y: 3, y2: 3 + rise };
+        const matrix = roadMatrix(edge, 8, .02);
+        const across = new Vector3().setFromMatrixColumn(matrix, 0).normalize();
+        const up = new Vector3().setFromMatrixColumn(matrix, 1).normalize();
+        const along = new Vector3().setFromMatrixColumn(matrix, 2).normalize();
+        expect(across.y).toBeCloseTo(0, 10);
+        expect(up.y).toBeGreaterThan(.99);
+        expect(along.dot(new Vector3(dx, rise, dz).normalize())).toBeCloseTo(1, 10);
+      }
+    }
+  });
+  it("meets the road endpoint heights without changing the existing overlap or offsets", () => {
+    const edge = { ...base, p: [0, 0] as [number, number], q: [1, -100] as [number, number], y: 2, y2: 10 };
+    const length = Math.hypot(1, 8, 100), matrix = roadMatrix(edge, 8, .02);
+    for (const [sign, point, height] of [[-1, edge.p, edge.y], [1, edge.q, edge.y2]] as const) {
+      const end = new Vector3(0, 0, sign * length / (2 * (length + .2))).applyMatrix4(matrix);
+      expect(end.x).toBeCloseTo(point[0], 10);
+      expect(end.z).toBeCloseTo(point[1], 10);
+      expect(end.y).toBeCloseTo(height + .02, 10);
+    }
+  });
+});
 
 describe("city view aids", () => {
   it("mounts place names outside the nearest wall, stacking shared fronts and skipping unfit ones", () => {

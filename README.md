@@ -170,6 +170,8 @@ a tram).
 
 ### Surfaces, rules and barriers
 
+- Road segments follow their heading and longitudinal incline without rolling
+  sideways; their width stays level on bridge and tunnel approaches.
 - Mapped `surface` changes grip and road colour: paving stones, stone setts,
   cobblestones, gravel and earth are slipperier than asphalt.
 - Driving more than a few metres against a one-way street, or making a mapped

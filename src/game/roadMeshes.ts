@@ -7,13 +7,18 @@ export const ROAD_COLOURS: Record<string, string> = {
   concrete: "#8b9494", "concrete:plates": "#858f8f", compacted: "#a2957c", fine_gravel: "#ab9d81",
   gravel: "#998b72", unpaved: "#998b72", ground: "#8f7d62", dirt: "#8a765a", grass: "#748f5c"
 };
+export function roadRotation(direction: THREE.Vector3) {
+  // Align heading before pitch: shortest-arc rotation can bank a near-northbound ramp onto its side.
+  return new THREE.Quaternion().setFromEuler(new THREE.Euler(
+    -Math.atan2(direction.y, Math.hypot(direction.x, direction.z)), Math.atan2(direction.x, direction.z), 0, "YXZ"
+  ));
+}
 export function roadMatrix(edge: Edge, width: number, height: number) {
   const matrix = new THREE.Matrix4(), midpoint = new THREE.Vector3(
     (edge.p[0] + edge.q[0]) / 2, (edge.y + edge.y2) / 2 + height, (edge.p[1] + edge.q[1]) / 2
   );
   const direction = new THREE.Vector3(edge.q[0] - edge.p[0], edge.y2 - edge.y, edge.q[1] - edge.p[1]);
-  const rotation = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), direction.clone().normalize());
-  return matrix.compose(midpoint, rotation, new THREE.Vector3(width, .1, direction.length() + .2));
+  return matrix.compose(midpoint, roadRotation(direction), new THREE.Vector3(width, .1, direction.length() + .2));
 }
 
 /** Kerbs, carriageways and junction caps, instanced per surface texture. */
