@@ -3,7 +3,7 @@ import { Graph } from "@/lib/graph";
 import { Challenge, Point, Snapshot } from "@/lib/model";
 import { WaterPolygon } from "@/lib/water";
 
-type Bounds = { minX: number; minZ: number; maxX: number; maxZ: number };
+export type Bounds = { minX: number; minZ: number; maxX: number; maxZ: number };
 const extents = new WeakMap<Graph, Bounds>();
 function extent(graph: Graph) {
   let bounds = extents.get(graph);
@@ -73,20 +73,23 @@ function drawStreets(ctx: CanvasRenderingContext2D, graph: Graph, x: Project, z:
 /** What the full map looks at: a zoom over the fitted city and the map point in the middle. */
 export type MapView = { zoom: number; x: number; z: number };
 export const MAX_MAP_ZOOM = 24;
-export const fullView = (graph: Graph): MapView => {
-  const b = extent(graph);
-  return { zoom: 1, x: (b.minX + b.maxX) / 2, z: (b.minZ + b.maxZ) / 2 };
-};
-const fitScale = (b: Bounds, width: number, height: number) =>
+export const boundsView = (b: Bounds): MapView => ({ zoom: 1, x: (b.minX + b.maxX) / 2, z: (b.minZ + b.maxZ) / 2 });
+export const fullView = (graph: Graph) => boundsView(extent(graph));
+export const fitScale = (b: Bounds, width: number, height: number) =>
   Math.min((width - 40) / (b.maxX - b.minX), (height - 40) / (b.maxZ - b.minZ));
 const clamp = (n: number, low: number, high: number) => Math.max(low, Math.min(high, n));
 
 /** Zooms about the canvas pixel (px, pz), then drags the map by (dx, dz) pixels. */
 export function moveView(graph: Graph, width: number, height: number, view: MapView, factor: number,
+  px?: number, pz?: number, dx?: number, dz?: number): MapView {
+  return moveBounds(extent(graph), width, height, view, factor, px, pz, dx, dz);
+}
+
+export function moveBounds(bounds: Bounds, width: number, height: number, view: MapView, factor: number,
   px = width / 2, pz = height / 2, dx = 0, dz = 0): MapView {
-  const bounds = extent(graph), fit = fitScale(bounds, width, height);
+  const fit = fitScale(bounds, width, height);
   const zoom = clamp(view.zoom * factor, 1, MAX_MAP_ZOOM);
-  if (zoom === 1) return fullView(graph);
+  if (zoom === 1) return boundsView(bounds);
   // The map point under (px, pz) stays under it while the scale changes.
   const shift = 1 / (fit * view.zoom) - 1 / (fit * zoom);
   return { zoom,

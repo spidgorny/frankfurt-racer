@@ -1,6 +1,7 @@
 "use client";
 
 import { RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { useMapGestures } from "@/components/useMapGestures";
 import { MIN_PICKED_GAP, Graph, distance, nearestNode } from "@/lib/graph";
 import { Point } from "@/lib/model";
 import { WaterPolygon } from "@/lib/water";
@@ -23,7 +24,6 @@ export default function MapPicker({ graph, water, start, end, car, nickname, nic
   const [points, setPoints] = useState({ start, end }), [placing, setPlacing] = useState<"start" | "end">("start");
   const [message, setMessage] = useState("");
   const view = useRef<MapView>(fullView(graph)), frame = useRef(0), redraw = useRef(() => {});
-  const pointers = useRef(new Map<number, Point>()), travel = useRef(0);
   const apart = distance(graph.nodes.get(points.start)!, graph.nodes.get(points.end)!);
 
   const draw = useCallback(() => {
@@ -43,19 +43,6 @@ export default function MapPicker({ graph, water, start, end, car, nickname, nic
   }, [graph]);
   useEffect(() => { redraw.current = draw; }, [draw]);
   useEffect(() => () => { cancelAnimationFrame(frame.current); frame.current = 0; }, []);
-  // React's wheel listener is passive, so the page would scroll or zoom with the map.
-  useEffect(() => {
-    const element = canvas.current!;
-    const wheel = (e: WheelEvent) => {
-      e.preventDefault();
-      const box = element.getBoundingClientRect();
-      // Trackpad pinches arrive as small ctrl+wheel steps.
-      const delta = e.deltaY * (e.deltaMode === 1 ? 16 : 1) * (e.ctrlKey ? 8 : 1);
-      move(Math.exp(-delta * .0015), e.clientX - box.left, e.clientY - box.top);
-    };
-    element.addEventListener("wheel", wheel, { passive: false });
-    return () => element.removeEventListener("wheel", wheel);
-  }, [move]);
 
   useEffect(() => {
     const element = dialog.current!;
@@ -75,50 +62,13 @@ export default function MapPicker({ graph, water, start, end, car, nickname, nic
   }
   useEffect(() => { confirmRef.current = confirm; });
 
-  const local = (event: React.PointerEvent<HTMLCanvasElement>): Point => {
-    const box = event.currentTarget.getBoundingClientRect();
-    return [event.clientX - box.left, event.clientY - box.top];
-  };
-  function press(event: React.PointerEvent<HTMLCanvasElement>) {
-    if (event.button) return;
-    if (!pointers.current.size) travel.current = 0;
-    else travel.current = Infinity;
-    pointers.current.set(event.pointerId, local(event));
-    event.currentTarget.setPointerCapture(event.pointerId);
-  }
-  function drag(event: React.PointerEvent<HTMLCanvasElement>) {
-    const from = pointers.current.get(event.pointerId);
-    if (!from) return;
-    const to = local(event), other = [...pointers.current].find(([id]) => id !== event.pointerId)?.[1];
-    pointers.current.set(event.pointerId, to);
-    travel.current += Math.hypot(to[0] - from[0], to[1] - from[1]);
-    if (!other) { move(1, undefined, undefined, to[0] - from[0], to[1] - from[1]); return; }
-    // Two fingers: zoom by how far they spread, and follow their midpoint.
-    const spread = Math.hypot(from[0] - other[0], from[1] - other[1]);
-    move(spread ? Math.hypot(to[0] - other[0], to[1] - other[1]) / spread : 1,
-      (from[0] + other[0]) / 2, (from[1] + other[1]) / 2, (to[0] - from[0]) / 2, (to[1] - from[1]) / 2);
-  }
-  function release(event: React.PointerEvent<HTMLCanvasElement>) { pointers.current.delete(event.pointerId); }
-  function keys(event: React.KeyboardEvent) {
-    const pan: Record<string, Point> = { ArrowLeft: [80, 0], ArrowRight: [-80, 0], ArrowUp: [0, 80], ArrowDown: [0, -80] };
-    if (event.key === "+" || event.key === "=") move(1.5);
-    else if (event.key === "-") move(1 / 1.5);
-    else if (event.key === "0") move(0);
-    else if (pan[event.key]) move(1, undefined, undefined, ...pan[event.key]);
-    else return;
-    event.preventDefault();
-  }
-
-  function place(event: React.MouseEvent<HTMLCanvasElement>) {
-    // The click that ends a drag or pinch places nothing.
-    if (travel.current > 6) return;
-    const box = event.currentTarget.getBoundingClientRect();
-    const point = toMap.current?.(event.clientX - box.left, event.clientY - box.top);
+  const gestures = useMapGestures(canvas, move, ([px, pz]) => {
+    const point = toMap.current?.(px, pz);
     const node = point && nearestNode(graph, point, 150);
     if (!node) { setMessage("No drivable street there. Click closer to a road."); return; }
     setMessage(""); setPoints(previous => ({ ...previous, [placing]: node }));
     if (placing === "start") setPlacing("end");
-  }
+  });
 
   // Strict mode's effect cleanup closes and reopens the dialog; ignore that stale close event.
   return <dialog ref={dialog} className="map-picker" aria-label="Pick your start and destination" onClose={() => { if (!dialog.current?.open) onClose(); }}
@@ -136,8 +86,7 @@ export default function MapPicker({ graph, water, start, end, car, nickname, nic
       <button type="button" className="map-close" onClick={onClose} aria-label="Close map">×</button>
     </header>
     <div className="map-view">
-      <canvas ref={canvas} tabIndex={0} onClick={place} onKeyDown={keys} onPointerDown={press} onPointerMove={drag}
-        onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}
+      <canvas ref={canvas} tabIndex={0} {...gestures}
         aria-label="City map. Click to place the selected point. Plus and minus zoom, arrow keys pan, 0 shows the whole city." />
       <div className="map-zoom" role="group" aria-label="Map zoom">
         <button type="button" onClick={() => move(1.6)} aria-label="Zoom in">+</button>

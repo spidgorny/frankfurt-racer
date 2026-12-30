@@ -246,7 +246,11 @@ npm run tiles:load                                                    # .local/t
 - An area's version hashes its tile contents, so the server verifies an online run
   against the same map. A reload of changed data starts a new leaderboard.
 - Offline, the last six areas visited are cached; only the bundled Frankfurt map
-  is guaranteed.
+  is guaranteed. The service worker also serves the cached game when a proxy
+  answers for a stopped server.
+
+To choose a place, open the city menu and use **Pick anywhere on the map**, an
+overview of the region where imported areas are shaded, or search for a city.
 
 ## Terrain elevation
 

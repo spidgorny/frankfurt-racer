@@ -1,7 +1,7 @@
 /* Only self-hosted game assets are cached. API responses and scores never are. */
 const CACHE = "frankfurt-racer-shell-sim-v11";
 const AREAS = "frankfurt-racer-areas", KEPT_AREAS = 6;
-const CORE = ["/", "/data/frankfurt.json", "/data/frankfurt-props.json", "/data/frankfurt-lod2.json", "/data/highways.json"];
+const CORE = ["/", "/data/frankfurt.json", "/data/frankfurt-props.json", "/data/frankfurt-lod2.json", "/data/highways.json", "/data/areas.json"];
 self.addEventListener("install", event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
@@ -56,7 +56,15 @@ self.addEventListener("fetch", event => {
   }
   if (url.origin !== self.location.origin || event.request.method !== "GET" || url.pathname.startsWith("/api/")) return;
   if (event.request.mode === "navigate") {
-    event.respondWith(fetch(event.request).catch(async () => (await caches.match("/")) || Response.error()));
+    // A proxy in front of a stopped server answers with its own error page instead of failing.
+    event.respondWith((async () => {
+      try {
+        const response = await fetch(event.request);
+        return response.ok || url.pathname !== "/" ? response : (await caches.match("/")) || response;
+      } catch {
+        return (await caches.match("/")) || Response.error();
+      }
+    })());
     return;
   }
   if (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/data/")) {

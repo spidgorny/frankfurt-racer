@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CITIES, Challenge, MODES, Mode, RULES, STEP, Snapshot, snapshotSchema } from "@/lib/model";
 import { CoverageError, Graph, buildGraph, customChallenge, distance, generateChallenge } from "@/lib/graph";
 import MapPicker from "@/components/MapPicker";
+import RegionPicker from "@/components/RegionPicker";
 import { prepareBuildings } from "@/lib/buildings";
 import { placeTrams, tramObstacles } from "@/lib/trams";
 import { Car, Controls, SURFACES, createCar, recoverCar, stepCar, targetNode } from "@/lib/driving";
@@ -74,6 +75,7 @@ export default function Racer() {
   const [scores, setScores] = useState<Score[]>([]), [boardMessage, setBoardMessage] = useState("Connecting to leaderboard…");
   const [localScores, setLocalScores] = useState<Score[]>([]), [offlineReady, setOfflineReady] = useState(false);
   const [cityPicker, setCityPicker] = useState(false), [query, setQuery] = useState("");
+  const [regionOpen, setRegionOpen] = useState(false);
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]), [searchMessage, setSearchMessage] = useState("");
   const [canImport, setCanImport] = useState(false), [importing, setImporting] = useState(false);
   const [quality, setQuality] = useState<"auto" | "low" | "high">("auto"), qualityRef = useRef(quality);
@@ -437,7 +439,7 @@ export default function Racer() {
     startRef.current = start;
     actions.current.enter = () => {
       if (mapOpenRef.current) { confirmMap.current(); return; }
-      if (!world || loading || error || preparing || importing) return;
+      if (!world || regionOpen || loading || error || preparing || importing) return;
       if (phase === "finished") nextRoute();
       else if (phase === "ready") {
         void start();
@@ -452,10 +454,10 @@ export default function Racer() {
     autoStart.current = false; void startRef.current();
   }, [world, loading]);
   useEffect(() => {
-    if (phase !== "finished" || mapOpen) return;
+    if (phase !== "finished" || mapOpen || regionOpen) return;
     const timer = setTimeout(() => actions.current.next(), NEXT_ROUTE_DELAY);
     return () => clearTimeout(timer);
-  }, [phase, mapOpen]);
+  }, [phase, mapOpen, regionOpen]);
   function chooseMode(value: Mode | undefined) {
     if (!world || (value === mode && !picked) || preparing || importing || phase === "running") return;
     expectedVersion.current = world.data.version; setLoading(true); setPicked(null); setMode(value);
@@ -527,6 +529,8 @@ export default function Racer() {
     {cityPicker && <section className="city-picker" aria-label="Choose a city">
       <div className="section-title"><h2>Find your next city</h2><button className="text-button" disabled={importing} onClick={() => setCityPicker(false)} aria-label="Close city selection">×</button></div>
       <form onSubmit={search}><label htmlFor="city-search">Search cities via Tachyon</label><div className="search-row"><input id="city-search" placeholder="City name" value={query} minLength={2} maxLength={80} onChange={e => setQuery(e.target.value)} required /><button type="submit">Search</button></div></form>
+      <button type="button" className="city-result" disabled={phase === "running" || preparing || importing} onClick={() => setRegionOpen(true)}>
+        Pick anywhere on the map<span>Greater Frankfurt and the Rhine-Main region ↗</span></button>
       <p className="small">Ready to drive · curated Geofabrik extracts</p>
       {CITIES.filter(c => !query || c.name.toLowerCase().includes(query.toLowerCase())).map(c => <button className="city-result" key={c.id} onClick={() => chooseCity(c.id)}>{c.name}<span>{c.detail} ↗</span></button>)}
       <p className="small" role="status">{searchMessage}</p>
@@ -591,6 +595,7 @@ export default function Racer() {
     {mapOpen && world && <MapPicker graph={world.graph} water={world.data.water ?? []} start={world.challenge.start} end={world.challenge.end}
       car={car.current} nickname={nickname} nicknameError={nickError} onNickname={value => { setNickname(value); setNickError(""); }}
       confirmRef={confirmMap} onConfirm={racePicked} onClose={() => setMapOpen(false)} />}
+    {regionOpen && <RegionPicker onPick={(lat, lon) => { setRegionOpen(false); spawnAt(lat, lon); }} onClose={() => setRegionOpen(false)} />}
     {(notice || scoreMessage) && <div className="notice" role="status"><span>{phase === "finished" ? scoreMessage || notice : notice}</span><button aria-label="Dismiss message" onClick={() => { setNotice(""); if (phase === "finished") setScoreMessage(""); }}>×</button></div>}
   </main>;
 }
