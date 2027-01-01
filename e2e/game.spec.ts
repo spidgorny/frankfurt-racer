@@ -8,6 +8,7 @@ test("Frankfurt desktop: real geometry, local start, drive, recover, shared chal
   await page.goto("/?city=frankfurt&seed=42");
   await expect(page.getByRole("button", { name: "Start engine" })).toBeEnabled({ timeout: 60000 });
   await expect(page.locator(".scene canvas")).toBeVisible();
+  await expect(page.locator(".map-panel canvas")).toBeVisible();
   const start = await page.locator(".route-stops").innerText(), url = page.url();
   await page.screenshot({ path: path.join(artifacts, "frankfurt-desktop.png") });
   await page.getByLabel("Your driver name").fill("Test Driver");
@@ -39,6 +40,8 @@ test("mobile: touch controls, reviewed second city and honest geocoder outage", 
   await expect(page.getByRole("button", { name: "Start engine" })).toBeEnabled({ timeout: 60000 });
   await expect(page.getByRole("button", { name: "Accelerate", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Handbrake / drift", exact: true })).toBeVisible();
+  await expect(page.locator(".map-panel canvas")).toBeHidden();
+  await expect(page.locator(".map-footer")).toBeHidden();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: path.join(artifacts, "frankfurt-mobile.png") });
   await page.getByRole("button", { name: /Frankfurt am Main/ }).click();
@@ -56,6 +59,15 @@ test("mobile: touch controls, reviewed second city and honest geocoder outage", 
   await page.getByLabel("Your driver name").fill("Touch Driver");
   await page.getByRole("button", { name: "Start engine" }).click();
   await expect(page.getByText("TIME TRIAL IN PROGRESS")).toBeVisible();
+  await expect(page.locator(".map-panel canvas")).toBeHidden();
+  await expect(page.locator(".topbar")).toBeHidden();
+  const compassBox = await page.locator(".map-panel").boundingBox();
+  expect(compassBox!.height).toBeLessThan(48);
+  expect(compassBox!.width).toBeLessThan(150);
+  await page.locator(".map-open").click();
+  await expect(page.locator(".map-picker")).toBeVisible();
+  await page.getByRole("button", { name: "Close map" }).click();
+  await expect(page.locator(".map-picker")).toBeHidden();
   const accelerator = page.getByRole("button", { name: "Accelerate", exact: true });
   const bounds = await accelerator.boundingBox();
   const cdp = await context.newCDPSession(page);
